@@ -17,6 +17,7 @@ enum Screen: Hashable {
     case tutorialGame(mission: Int)
     case guidedFiveGame
     case freeThreeGame
+    case archivedGame(id: UUID)
     case settings
     case stats
     case foundWords
@@ -117,6 +118,22 @@ struct ContentView: View {
                                            dictionaryManager: dictionaryManager,
                                            onShowJourneyMap: { showJourneyMap() })
                                 .toolbar(.hidden, for: .tabBar)
+                        case .archivedGame(let id):
+                            if let snapshot = progressManager.wonGame(id: id) {
+                                GameScreenView(forceNewGame: false,
+                                               journeyChapterLetterCount: snapshot.pathMode == .journey ? snapshot.chapterLetterCount : nil,
+                                               freeLetterCount: snapshot.pathMode == .freeThree ? 3 : nil,
+                                               progressManager: progressManager,
+                                               statsManager: statsManager,
+                                               journeyProgressManager: journeyProgressManager,
+                                               tutorialProgressManager: tutorialProgressManager,
+                                               dictionaryManager: dictionaryManager,
+                                               archivedSnapshot: snapshot,
+                                               onShowJourneyMap: { showJourneyMap() })
+                                    .toolbar(.hidden, for: .tabBar)
+                            } else {
+                                EmptyView()
+                            }
                         case .settings:
                             SettingsView()
                                 .toolbar(.visible, for: .navigationBar)
@@ -138,7 +155,11 @@ struct ContentView: View {
             .tag(AtlasRootTab.game)
 
             NavigationStack {
-                StatsView()
+                StatsView(progressManager: progressManager) { game in
+                    guard let id = game.activeGameID else { return }
+                    gamePath = [.archivedGame(id: id)]
+                    selectedTab = .game
+                }
             }
             .toolbarBackground(AtlasTheme.paper, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
@@ -237,7 +258,7 @@ struct ContentView: View {
         case .guidedFiveGame:
             tutorialStage = nil
             gamePath.append(screen)
-        case .game, .journey, .journeyGame, .tutorial, .freeThreeGame, .settings:
+        case .game, .journey, .journeyGame, .tutorial, .freeThreeGame, .archivedGame, .settings:
             gamePath.append(screen)
         }
     }

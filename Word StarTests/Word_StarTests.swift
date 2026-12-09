@@ -19,6 +19,10 @@ struct Word_StarTests {
             #expect(set?.letters.count == count)
             #expect((set?.words.filter { $0.count >= 2 }.count ?? 0) >= count)
             #expect(set?.words.contains(where: { $0.count >= count }) == true)
+            if let set {
+                #expect(OrdinaryVictoryRules.threshold(words: set.words, letterCount: count,
+                                                       seedWord: set.seedWord) > 0)
+            }
         }
     }
 
@@ -587,7 +591,7 @@ struct Word_StarTests {
         vm.cancelPreparation()
     }
 
-    @Test func journeyGoalProgressMatchesExistingVictoryRuleAndFrozenWordSet() {
+    @Test func journeyGoalProgressCanContinueAfterScoreVictory() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsManager(defaults: defaults)
@@ -595,13 +599,13 @@ struct Word_StarTests {
         let progress = GameProgressManager(defaults: defaults)
         let words = ["абв", "аб", "ба", "ав"]
         progress.saveProgress(letters: Array("абв"), foundWords: ["абв", "аб"], validWords: words,
-                              score: 10, level: 1, pathMode: .journey, chapterLetterCount: 3)
+                              score: 25, level: 1, pathMode: .journey, chapterLetterCount: 3)
         let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
 
         #expect(vm.chapterGoalDescription == "Цель главы: найти не меньше 3 разных слов и хотя бы одно длиной от 3 букв")
         #expect(vm.chapterGoalProgress == "Слова: 2/3 · слово от 3 букв: найдено")
         #expect(vm.remainingValidWordCount == 2)
-        #expect(!vm.showWinDialog)
+        #expect(vm.showWinDialog)
         vm.tryAddWord("ба")
         #expect(vm.showWinDialog)
         #expect(vm.remainingValidWordCount == 1)
@@ -612,7 +616,7 @@ struct Word_StarTests {
         #expect(vm.maximumStars == capBeforeContinue)
     }
 
-    @Test func journeyGoalStillRequiresWordAtLeastChapterLength() {
+    @Test func journeyVictoryDoesNotRequireLongWordWhenScoreIsReached() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsManager(defaults: defaults)
@@ -620,13 +624,14 @@ struct Word_StarTests {
         let progress = GameProgressManager(defaults: defaults)
         let words = ["абв", "аб", "ба", "ав"]
         progress.saveProgress(letters: Array("абв"), foundWords: ["аб", "ба"], validWords: words,
-                              score: 10, level: 1, pathMode: .journey, chapterLetterCount: 3)
+                              score: 25, level: 1, pathMode: .journey, chapterLetterCount: 3)
         let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
 
         vm.tryAddWord("ав")
         #expect(vm.chapterProgress == 3)
         #expect(!vm.hasChapterLongWord)
-        #expect(!vm.showWinDialog)
+        #expect(vm.showWinDialog)
+        #expect(vm.score == GameViewModel.ordinaryVictoryScore)
     }
 
     @Test func journeyCannotSelectChallengeAfterSetIsCompleteButStartedChallengeGetsFinalBonus() {
@@ -1404,6 +1409,234 @@ struct Word_StarTests {
         #expect(loaded.pathMode == nil)
         #expect(loaded.challengeBonusGranted == nil)
         #expect(loaded.validWords == ["кот", "ток"])
+        #expect(loaded.victoryThreshold == 0)
+    }
+
+    @Test @MainActor func ordinaryVictoryNeedsOnlyThirtyPointsAndArchivesWithoutSeedOrLongWord() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let shortWords = ["ка", "ат", "ак", "та", "кат", "акт", "так"]
+        progress.saveProgress(letters: Array("кат"), foundWords: ["ка", "ат", "ак", "та", "кат"],
+                              validWords: shortWords, score: 25, level: 1,
+                              seedWord: "так", seedWordFound: false)
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+
+        vm.tryAddWord("акт")
+        #expect(vm.score == GameViewModel.ordinaryVictoryScore)
+        #expect(vm.seedWordFound == false)
+        #expect(vm.showWinDialog)
+        #expect(vm.foundWords.count == 6)
+        #expect(!vm.foundWords.contains(where: { $0.count >= 5 }))
+        #expect(progress.wonGames.count == 1)
+        #expect(progress.wonGames[0].foundWords == vm.foundWords)
+        #expect(Set(progress.wonGames[0].validWords) == Set(shortWords))
+
+        let reopenedProgress = GameProgressManager(defaults: defaults)
+        let archived = try #require(reopenedProgress.wonGames.first)
+        let resumed = GameViewModel(dictionaryManager: dictionary,
+                                    generator: LetterSetGenerator(dictionary: dictionary),
+                                    gameLogic: GameLogic(), progressManager: reopenedProgress,
+                                    statsManager: StatsManager(defaults: defaults),
+                                    journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                    archivedSnapshot: archived.hidingVictoryPrompt())
+        #expect(resumed.letters == Array("кат"))
+        #expect(resumed.foundWords == vm.foundWords)
+        #expect(resumed.score == 30)
+        #expect(!resumed.showWinDialog)
+
+        resumed.continueAfterVictory()
+        #expect(resumed.isLevelPassed)
+        #expect(!resumed.showWinDialog)
+        #expect(reopenedProgress.wonGames.count == 1)
+    }
+
+    @Test func ordinaryThresholdUsesOnlyNonSeedShortAndMediumWords() {
+        let threeLetterExample = ["кот", "ок", "то", "от"]
+        #expect(OrdinaryVictoryRules.shortMediumPoints(words: threeLetterExample,
+                                                       letterCount: 3, seedWord: "кот") == 15)
+        #expect(OrdinaryVictoryRules.threshold(words: threeLetterExample,
+                                               letterCount: 3, seedWord: "кот") == 15)
+
+        let fiveLetterWords = ["карта", "кат", "кар", "ка", "ар", "так"]
+        #expect(OrdinaryVictoryRules.threshold(words: fiveLetterWords,
+                                               letterCount: 5, seedWord: "карта") == 25)
+
+        let sevenLetterWords = ["деревня", "дерев", "дереве", "дерево", "дерн", "дер"]
+        #expect(OrdinaryVictoryRules.threshold(words: sevenLetterWords,
+                                               letterCount: 7, seedWord: "деревня") == 30)
+
+        let nineLetterWords = ["телевизор", "телевиз", "телевизо", "лето", "тело", "тир", "зело", "взор"]
+        #expect(OrdinaryVictoryRules.threshold(words: nineLetterWords,
+                                               letterCount: 9, seedWord: "телевизор") == 30)
+
+        #expect(OrdinaryVictoryRules.threshold(words: ["котокот", "тототот"],
+                                               letterCount: 3, seedWord: "кот") == 0)
+    }
+
+    @Test @MainActor func archivedResumeNeverOverwritesSameModeActiveGameAcrossRelaunch() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let activeID = UUID()
+        let active = GameSnapshot(letters: Array("кот"), foundWords: ["ок"],
+                                  validWords: ["кот", "ок", "то", "от"], score: 5, level: 2,
+                                  pathMode: .freeThree, seedWord: "кот", seedWordFound: false,
+                                  activeGameID: activeID)
+        let archiveID = UUID()
+        let archivedWords = ["кат", "так", "акт", "ка", "ат", "ак", "та", "тка"]
+        let archived = GameSnapshot(letters: Array("кат"),
+                                    foundWords: ["так", "акт", "ка", "ат", "ак", "та"],
+                                    validWords: archivedWords, score: 30, level: 1,
+                                    isLevelPassed: true, victoryRegistered: true,
+                                    pathMode: .freeThree, seedWord: "кат", seedWordFound: false,
+                                    activeGameID: archiveID)
+
+        progress.saveProgress(archived)
+        progress.saveProgress(active)
+        let before = try #require(progress.loadProgress(pathMode: .freeThree))
+        #expect(before.activeGameID == activeID)
+
+        let resumed = GameViewModel(dictionaryManager: dictionary,
+                                    generator: LetterSetGenerator(dictionary: dictionary),
+                                    gameLogic: GameLogic(), progressManager: progress,
+                                    statsManager: StatsManager(defaults: defaults),
+                                    journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                    archivedSnapshot: progress.wonGame(id: archiveID))
+        resumed.tryAddWord("кат")
+        #expect(resumed.score == 45)
+        resumed.surrender()
+        #expect(resumed.isSurrendered)
+        resumed.dismissVictoryPrompt()
+
+        let relaunchedProgress = GameProgressManager(defaults: defaults)
+        let activeAfterRestart = try #require(relaunchedProgress.loadProgress(pathMode: .freeThree))
+        #expect(activeAfterRestart.activeGameID == before.activeGameID)
+        #expect(activeAfterRestart.letters == before.letters)
+        #expect(activeAfterRestart.foundWords == before.foundWords)
+        #expect(activeAfterRestart.validWords == before.validWords)
+        #expect(activeAfterRestart.score == before.score)
+        #expect(activeAfterRestart.level == before.level)
+        #expect(activeAfterRestart.pathMode == before.pathMode)
+        #expect(activeAfterRestart.seedWord == before.seedWord)
+        #expect(activeAfterRestart.seedWordFound == before.seedWordFound)
+        #expect(activeAfterRestart.isLevelPassed == before.isLevelPassed)
+        #expect(activeAfterRestart.showWinDialog == before.showWinDialog)
+        #expect(activeAfterRestart.victoryRegistered == before.victoryRegistered)
+        #expect(activeAfterRestart.isSurrendered == before.isSurrendered)
+
+        let archiveAfterRestart = try #require(relaunchedProgress.wonGame(id: archiveID))
+        #expect(archiveAfterRestart.score == 45)
+        #expect(archiveAfterRestart.seedWordFound == true)
+        #expect(archiveAfterRestart.isSurrendered)
+        #expect(archiveAfterRestart.foundWords.contains("кат"))
+    }
+
+    @Test @MainActor func ordinaryVictoryActuallyTransitionsAtThePerGameThreshold() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let words = ["карта", "кат", "кар", "ка", "ар", "так"]
+        progress.saveProgress(letters: Array("карта"), foundWords: ["ка", "ар", "так", "кар"],
+                              validWords: words, score: 20, level: 1,
+                              seedWord: "карта", seedWordFound: false)
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+
+        #expect(vm.score < vm.victoryThreshold)
+        #expect(vm.victoryThreshold == 25)
+        #expect(!vm.showWinDialog)
+        vm.tryAddWord("кат")
+        #expect(vm.score == vm.victoryThreshold)
+        #expect(vm.showWinDialog)
+        #expect(vm.isLevelPassed)
+    }
+
+    @Test @MainActor func impossibleLegacySaveIsPreservedWithoutInventedVictory() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        defaults.set(["к", "о", "т"], forKey: "progress_letters")
+        defaults.set(["ок"], forKey: "progress_foundWords")
+        defaults.set(["кот", "кокок", "тотот", "коткот"], forKey: "progress_validWords")
+        defaults.set(5, forKey: "progress_score")
+        defaults.set(4, forKey: "progress_level")
+        let progress = GameProgressManager(defaults: defaults)
+
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+        #expect(vm.letters == Array("кот"))
+        #expect(vm.foundWords == ["ок"])
+        #expect(vm.score == 5)
+        #expect(vm.victoryThreshold == 0)
+        #expect(!vm.isLevelPassed)
+        #expect(progress.wonGames.isEmpty)
+
+        let migrated = progress.loadProgress()
+        #expect(migrated?.letters == Array("кот"))
+        #expect(migrated?.foundWords == ["ок"])
+        #expect(migrated?.score == 5)
+        #expect(migrated?.victoryRegistered == false)
+    }
+
+    @Test @MainActor func seedWordBonusIsAddedOnceAndWinningGameCanBeSurrenderedForReading() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let words = ["карта", "ка", "ар", "рт", "та", "ат", "ра", "ак", "кр", "тр"]
+        progress.saveProgress(letters: Array("карта"), foundWords: ["ка", "ар", "рт"],
+                              validWords: words, score: 15, level: 1,
+                              seedWord: "карта", seedWordFound: false)
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+
+        vm.tryAddWord("карта")
+        #expect(vm.score == 45)
+        #expect(vm.seedWordFound)
+        #expect(progress.wonGames.count == 1)
+        let scoreAfterSeed = vm.score
+        vm.tryAddWord("карта")
+        #expect(vm.score == scoreAfterSeed)
+        #expect(progress.wonGames.count == 1)
+        #expect(progress.wonGames[0].boardMaximumStars == 125)
+
+        vm.surrender()
+        #expect(vm.isLevelPassed)
+        #expect(vm.isSurrendered)
+        #expect(progress.wonGames[0].isSurrendered)
+        #expect(progress.wonGames[0].foundWords == vm.foundWords)
+        #expect(Set(progress.wonGames[0].validWords) == Set(words))
+    }
+
+    @Test @MainActor func surrenderBeforeVictoryCreatesNoArchiveAndDoesNotBlockNormalRedraw() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let words: Set<String> = ["кот", "ок", "то", "от"]
+        progress.saveProgress(letters: Array("кот"), foundWords: ["ок"], validWords: Array(words),
+                              score: 5, level: 1, seedWord: "кот", seedWordFound: false)
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+        vm.surrender()
+
+        #expect(vm.isSurrendered)
+        #expect(!vm.isLevelPassed)
+        #expect(progress.wonGames.isEmpty)
+        #expect(LetterSetGenerator.generateSet(from: words, letterCount: 3) != nil)
+    }
+
+    @Test func generatorSkipsBoardsWithNoNonSeedShortOrMediumWord() {
+        let impossible: Set<String> = ["кот", "кокок", "тотот", "коткот"]
+        #expect(LetterSetGenerator.generateSet(from: impossible, letterCount: 3) == nil)
+        let viable: Set<String> = ["кот", "кок", "ок", "от"]
+        #expect(LetterSetGenerator.generateSet(from: viable, letterCount: 3)?.seedWord != nil)
     }
 
     private func makeDefaults() -> (UserDefaults, String) {
