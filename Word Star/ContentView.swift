@@ -25,7 +25,7 @@ enum Screen: Hashable {
 private enum AtlasRootTab: Hashable {
     case game
     case words
-    case progress
+    case help
 }
 
 struct ContentView: View {
@@ -63,7 +63,7 @@ struct ContentView: View {
         let startingMission = initialPath.isEmpty && !showProgressTab && tutorialProgressManager.hasPendingAutomaticStart
             ? tutorialProgressManager.openMission : nil
         _automaticTutorialStage = State(initialValue: startingMission.map { .tutorialGame(mission: $0.rawValue) })
-        _selectedTab = State(initialValue: showProgressTab ? .progress : .game)
+        _selectedTab = State(initialValue: showProgressTab ? .words : .game)
     }
 
     var body: some View {
@@ -138,24 +138,24 @@ struct ContentView: View {
             .tag(AtlasRootTab.game)
 
             NavigationStack {
-                FoundWordsView()
-            }
-            .toolbarBackground(AtlasTheme.paper, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.light, for: .tabBar)
-            .tint(AtlasTheme.ink)
-            .tabItem { Label("Слова", systemImage: "text.book.closed") }
-            .tag(AtlasRootTab.words)
-
-            NavigationStack {
                 StatsView()
             }
             .toolbarBackground(AtlasTheme.paper, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
             .toolbarColorScheme(.light, for: .tabBar)
             .tint(AtlasTheme.ink)
-            .tabItem { Label("Прогресс", systemImage: "chart.bar") }
-            .tag(AtlasRootTab.progress)
+            .tabItem { Label("Мои слова", systemImage: "text.book.closed") }
+            .tag(AtlasRootTab.words)
+
+            NavigationStack {
+                AtlasHelpView()
+            }
+            .toolbarBackground(AtlasTheme.paper, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+            .toolbarColorScheme(.light, for: .tabBar)
+            .tint(AtlasTheme.ink)
+            .tabItem { Label("Справка", systemImage: "questionmark.circle") }
+            .tag(AtlasRootTab.help)
         }
         .environmentObject(fontManager)
         .environmentObject(settingsManager)
@@ -220,7 +220,7 @@ struct ContentView: View {
         case .start:
             exitTutorialToHome()
         case .stats:
-            selectedTab = .progress
+            selectedTab = .words
         case .foundWords:
             selectedTab = .words
         case .tutorialGame(let mission):

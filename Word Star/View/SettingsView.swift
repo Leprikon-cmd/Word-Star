@@ -43,7 +43,7 @@ struct SettingsView: View {
 
     private var dictionarySection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Словари")
+            sectionTitle("Толковый словарь")
             Text("Выберите хотя бы одного автора. Набор слов применяется при создании нового уровня, а авторы также фильтруют определения. Уже начатый уровень не меняется.")
                 .font(.body)
                 .foregroundStyle(AtlasTheme.ink)

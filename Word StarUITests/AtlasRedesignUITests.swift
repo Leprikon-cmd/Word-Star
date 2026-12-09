@@ -79,30 +79,74 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(target.isHittable, "Expected a reachable item in the scroll view: \(target)", file: file, line: line)
     }
 
-    @MainActor func testHomeRulesAndLegacyRoutes() {
-        let app = launch(["--atlas-screen", "home"])
-        let rules = element("atlas-rules", in: app)
-        XCTAssertTrue(rules.waitForExistence(timeout: 40))
+    @MainActor func testHomeHelpProjectRulesAndSettingsRoutes() {
+        let app = launch(["--atlas-screen", "home", "--atlas-no-save"])
+        let newGame = element("atlas-new-game", in: app)
+        XCTAssertTrue(newGame.waitForExistence(timeout: 40))
+        XCTAssertFalse(element("atlas-continue", in: app).exists)
+        XCTAssertFalse(app.staticTexts["WORD STAR"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label IN %@", ["А", "С", "Л"])).firstMatch.exists)
+        XCTAssertFalse(element("atlas-rules", in: app).exists)
+        XCTAssertFalse(element("atlas-stats", in: app).exists)
         capture("atlas-home", app: app)
-        rules.tap()
+
+        XCTAssertEqual(app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Игра", "Мои слова", "Справка"])
+        app.tabBars.buttons["Справка"].tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["Справка"].waitForExistence(timeout: 5))
+        let helpRules = element("atlas-help-rules", in: app)
+        XCTAssertTrue(helpRules.waitForExistence(timeout: 5))
+        XCTAssertTrue(element("atlas-help-project", in: app).exists)
+        capture("atlas-help", app: app)
+
+        helpRules.tap()
         let close = element("atlas-rules-close", in: app)
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         capture("atlas-rules", app: app)
         close.tap()
-        XCTAssertTrue(rules.waitForExistence(timeout: 5), "Closing the rules sheet must return to the game tab")
-        element("atlas-settings", in: app).tap()
-        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(rules.waitForExistence(timeout: 5))
-        element("atlas-stats", in: app).tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["Прогресс"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.tabBars.buttons["Прогресс"].isSelected)
+        XCTAssertTrue(helpRules.waitForExistence(timeout: 5))
+        element("atlas-help-project", in: app).tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["О проекте"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "А. П. Евгеньева")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "В. И. Даль")).firstMatch.exists)
+        capture("atlas-project", app: app)
+
         app.tabBars.buttons["Игра"].tap()
-        XCTAssertTrue(rules.waitForExistence(timeout: 5))
-        element("atlas-continue", in: app).tap()
+        element("atlas-settings", in: app).tap()
+        XCTAssertTrue(app.staticTexts["Толковый словарь"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["С. И. Ожегов"].exists)
+    }
+
+    @MainActor func testHomeContinueOpensExistingSavedParty() {
+        let app = launch(["--atlas-screen", "home", "--atlas-state", "progress"])
+        let resume = element("atlas-continue", in: app)
+        XCTAssertTrue(resume.waitForExistence(timeout: 40))
+        XCTAssertTrue(resume.label.contains("Найдено 1 из 4"), resume.label)
+        XCTAssertTrue(element("atlas-new-game", in: app).exists)
+        capture("atlas-home-saved", app: app)
+        resume.tap()
         XCTAssertTrue(element("atlas-letter-0", in: app).waitForExistence(timeout: 5))
-        element("atlas-back", in: app).tap()
-        XCTAssertTrue(rules.waitForExistence(timeout: 5))
+        XCTAssertTrue(element("atlas-word-list", in: app).label.contains("Найдено 1 из 4"))
+    }
+
+    @MainActor func testHomeAndHelpStayReachableWithLargeText() {
+        let app = launch(["--atlas-screen", "home", "--atlas-no-save", "--atlas-large-text"])
+        XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 40))
+        scrollPageTo(element("atlas-journey", in: app), in: app)
+        let newGame = element("atlas-new-game", in: app)
+        let tabBar = app.tabBars.firstMatch
+        let swipeStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.81))
+        let swipeEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.37))
+        for _ in 0..<8 where newGame.frame.maxY > tabBar.frame.minY {
+            swipeStart.press(forDuration: 0.05, thenDragTo: swipeEnd)
+        }
+        XCTAssertLessThanOrEqual(newGame.frame.maxY, tabBar.frame.minY,
+                                 "The last home action must scroll fully above the tab bar")
+        XCTAssertTrue(newGame.isHittable)
+        capture("atlas-home-large-type", app: app)
+        app.tabBars.buttons["Справка"].tap()
+        XCTAssertTrue(element("atlas-help-rules", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("atlas-help-project", in: app).isHittable)
+        capture("atlas-help-large-type", app: app)
     }
 
     @MainActor func testHomeJourneyOpensCampaignAndFirstMission() {
@@ -481,9 +525,13 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 40))
         capture("atlas-home-tabs", app: app)
 
-        let wordsTab = app.tabBars.buttons["Слова"]
+        let wordsTab = app.tabBars.buttons["Мои слова"]
         XCTAssertTrue(wordsTab.waitForExistence(timeout: 5))
         wordsTab.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["Мои слова"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Игры по уровням"].exists)
+        XCTAssertTrue(app.staticTexts["Путь созвездий"].exists)
+        element("atlas-found-words", in: app).tap()
         XCTAssertTrue(app.navigationBars.staticTexts["Слова"].waitForExistence(timeout: 5))
         let searchField = app.searchFields.firstMatch
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
@@ -506,10 +554,15 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "сосна")).firstMatch.exists)
         capture("atlas-words-filter-preserved", app: app)
 
-        let progressTab = app.tabBars.buttons["Прогресс"]
-        XCTAssertTrue(progressTab.waitForExistence(timeout: 5))
-        progressTab.tap()
-        XCTAssertTrue(app.staticTexts["Путь созвездий"].waitForExistence(timeout: 5))
+        // The list and query survive closing the dictionary article. Dismiss search first,
+        // then follow the navigation link back to the combined My Words/progress screen.
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["Слова"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["Мои слова"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Путь созвездий"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Прогресс"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Слова"].exists)
         app.tabBars.buttons["Игра"].tap()
 
         let resume = element("atlas-continue", in: app)

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct StatsView: View {
     @EnvironmentObject private var stats: StatsManager
-    @State private var showFoundWords = false
 
     private var registeredFinds: Int {
         stats.foundWords.values.reduce(0, +)
@@ -28,18 +27,12 @@ struct StatsView: View {
         }
         .background(AtlasTheme.paper.ignoresSafeArea())
         .toolbar(.visible, for: .navigationBar)
-        .navigationTitle("Прогресс")
+        .navigationTitle("Мои слова")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.light, for: .navigationBar)
         .tint(AtlasTheme.ink)
-        .sheet(isPresented: $showFoundWords) {
-            NavigationStack {
-                FoundWordsView(isPresentedModally: true)
-            }
-            .presentationDragIndicator(.visible)
-        }
     }
 
     private var summarySection: some View {
@@ -49,7 +42,9 @@ struct StatsView: View {
                 metricCard(title: "Уникальных слов", value: stats.foundWords.count)
                 metricCard(title: "Зарегистрировано находок", value: registeredFinds)
             }
-            Button { showFoundWords = true } label: {
+            NavigationLink {
+                FoundWordsView()
+            } label: {
                 Label("Открыть коллекцию слов", systemImage: "text.book.closed")
                     .font(.body.weight(.medium))
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -59,6 +54,7 @@ struct StatsView: View {
             .tint(AtlasTheme.ink)
             .accessibilityLabel("Открыть коллекцию найденных слов")
             .accessibilityHint("Показывает слова и определения из выбранных словарей")
+            .accessibilityIdentifier("atlas-found-words")
         }
         .atlasPaperCard()
     }

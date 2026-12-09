@@ -2,7 +2,6 @@ import SwiftUI
 
 struct StartView: View {
     @State private var saved: GameSnapshot?
-    @State private var showRules = false
     @State private var confirmNew = false
     var progressManager: GameProgressManager = .shared
     @ObservedObject var tutorialProgressManager: TutorialProgressManager = .shared
@@ -13,20 +12,12 @@ struct StartView: View {
             AtlasSky()
             GeometryReader { proxy in
                 ScrollView {
-                    VStack(spacing: 30) {
+                    VStack(spacing: 26) {
                         HStack {
-                            Text("WORD STAR").font(.caption.weight(.medium)).tracking(4).foregroundStyle(AtlasTheme.secondary)
                             Spacer()
                             Button { onNavigate(.settings) } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
                                 .accessibilityLabel("Настройки").accessibilityIdentifier("atlas-settings")
                         }
-                        Spacer(minLength: 20)
-                        HStack(spacing: 34) {
-                            decorativeLetter("А").offset(y: 10)
-                            decorativeLetter("С").offset(y: -20)
-                            decorativeLetter("Л").offset(y: 16)
-                        }
-                        .accessibilityHidden(true)
                         VStack(spacing: 12) {
                             Text("Атлас слов")
                                 .font(.custom("CormorantGaramond-Regular", size: 48, relativeTo: .largeTitle))
@@ -34,7 +25,7 @@ struct StartView: View {
                             Text("Находите слова.\nСобирайте своё созвездие.")
                                 .font(.body).multilineTextAlignment(.center).foregroundStyle(AtlasTheme.secondary)
                         }
-                        Spacer(minLength: 24)
+                        Spacer(minLength: 12)
                         VStack(spacing: 14) {
                             if let saved {
                                 Button { onNavigate(.game(forceNewGame: false)) } label: {
@@ -43,9 +34,10 @@ struct StartView: View {
                                         Text(savedPathName(saved))
                                             .font(.caption.weight(.medium))
                                         Text("Найдено \(saved.foundWords.count) из \(saved.validWords.count)").font(.caption)
-                                    }.frame(maxWidth: .infinity)
+                                    }
+                                    .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(AtlasButtonStyle(primary: true)).accessibilityIdentifier("atlas-continue")
+                                .buttonStyle(AtlasContinueButtonStyle()).accessibilityIdentifier("atlas-continue")
                             }
                             Button { onNavigate(.tutorial) } label: {
                                 VStack(spacing: 5) {
@@ -63,33 +55,22 @@ struct StartView: View {
                                 if saved != nil { confirmNew = true } else { onNavigate(.game(forceNewGame: true)) }
                             } label: { Text("Свободная игра").frame(maxWidth: .infinity) }
                                 .buttonStyle(AtlasButtonStyle()).accessibilityIdentifier("atlas-new-game")
-                            HStack {
-                                Button("Правила") { showRules = true }.accessibilityIdentifier("atlas-rules")
-                                Spacer()
-                                Button("Прогресс") { onNavigate(.stats) }.accessibilityIdentifier("atlas-stats")
-                            }
-                            .font(.subheadline).foregroundStyle(AtlasTheme.secondary).frame(minHeight: 44)
-                            .padding(.horizontal, 10)
                         }
                         .frame(maxWidth: 420)
                     }
-                    .padding(24).frame(minHeight: proxy.size.height)
+                    .padding(24)
+                    .padding(.bottom, 88)
+                    .frame(minHeight: proxy.size.height)
                 }
             }
         }
         .foregroundStyle(AtlasTheme.ivory)
         .tint(AtlasTheme.ivory)
         .onAppear { saved = progressManager.loadProgress() }
-        .sheet(isPresented: $showRules) { AtlasRulesView() }
         .alert("Начать свободную игру?", isPresented: $confirmNew) {
             Button("Заменить партию", role: .destructive) { onNavigate(.game(forceNewGame: true)) }
             Button("Отмена", role: .cancel) {}
         } message: { Text("Текущая партия будет заменена новой.") }
-    }
-
-    private func decorativeLetter(_ letter: String) -> some View {
-        AtlasGlowingGlyph(text: letter, font: .system(size: 30, weight: .light))
-            .frame(width: 46, height: 46)
     }
 
     private func savedPathName(_ snapshot: GameSnapshot) -> String {
@@ -97,6 +78,30 @@ struct StartView: View {
               let count = snapshot.chapterLetterCount,
               AtlasJourney.chapterCounts.contains(count) else { return "Свободная игра" }
         return AtlasJourney.chapterTitle(count)
+    }
+}
+
+private struct AtlasContinueButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: 8) {
+            configuration.label
+            Capsule()
+                .fill(AtlasTheme.gold.opacity(0.66))
+                .frame(width: 26, height: 2)
+                .accessibilityHidden(true)
+        }
+        .font(.body.weight(.semibold))
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .foregroundStyle(AtlasTheme.ivory)
+        .background(AtlasTheme.surface.opacity(reduceTransparency ? 1 : 0.9), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24)
+            .strokeBorder(AtlasTheme.gold.opacity(0.68), lineWidth: 1.1))
+        .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 
@@ -748,34 +753,118 @@ struct AtlasRulesView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    section("Составляйте слова", "Проведите пальцем по буквам, не отпуская экран. Повторно выбрать букву можно, если отвести палец от её зоны и вернуться к ней. Принимаются слова из набора текущего уровня.")
-                    section("Список слов", "Откройте список кнопкой в верхней части игрового экрана. Найденные слова видны, остальные ответы скрыты. После сдачи раскрывается весь список. Нажмите на открытое слово, чтобы прочитать статью из выбранных словарей.")
-                    section("Свободная игра", "Нужно найти не менее пяти разных слов длиной от двух букв. Среди них должно быть хотя бы одно слово длиной от пяти букв.")
-                    section("Путь созвездий", "На карте четыре главы и 35 миссий. Первая знакомит с жестом. Дальше для перехода нужны и ответ на загадку, и обычная цель главы. Список отмечает основные ответы и дополнительные находки.")
-                    section("Очки", "За слово из 2–3 букв начисляется 5 очков, за 4 буквы — 10, за 5 — 20, за 6 — 30, за 7 — 50. За каждую следующую букву после семи начисляется ещё 10 очков. В свободной игре и прежних главах полный набор даёт ещё 5 очков за каждое допустимое слово.")
-                    section("После победы", "Если остались допустимые слова, можно доиграть партию и получить обычные очки за новые ответы. Когда найдены все слова, бонус полного набора начисляется один раз. Команда «Сдаюсь» раскрывает ответы и отключает ввод; статьи слов доступны из списка.")
-                }
-                .padding(24)
-                .frame(maxWidth: 720, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                section("Составляйте слова", "Проведите пальцем по буквам, не отпуская экран. Повторно выбрать букву можно, если отвести палец от её зоны и вернуться к ней. Принимаются слова из набора текущего уровня.")
+                section("Список слов", "Откройте список кнопкой в верхней части игрового экрана. Найденные слова видны, остальные ответы скрыты. После сдачи раскрывается весь список. Нажмите на открытое слово, чтобы прочитать статью из выбранных словарей.")
+                section("Свободная игра", "Нужно найти не менее пяти разных слов длиной от двух букв. Среди них должно быть хотя бы одно слово длиной от пяти букв.")
+                section("Путь созвездий", "На карте четыре главы и 35 миссий. Первая знакомит с жестом. Дальше для перехода нужны и ответ на загадку, и обычная цель главы. Список отмечает основные ответы и дополнительные находки.")
+                section("Очки", "За слово из 2–3 букв начисляется 5 очков, за 4 буквы — 10, за 5 — 20, за 6 — 30, за 7 — 50. За каждую следующую букву после семи начисляется ещё 10 очков. В свободной игре и прежних главах полный набор даёт ещё 5 очков за каждое допустимое слово.")
+                section("После победы", "Если остались допустимые слова, можно доиграть партию и получить обычные очки за новые ответы. Когда найдены все слова, бонус полного набора начисляется один раз. Команда «Сдаюсь» раскрывает ответы и отключает ввод; статьи слов доступны из списка.")
             }
-            .background(AtlasTheme.paper.ignoresSafeArea())
-            .navigationTitle("Правила")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.light, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("atlas-rules-close")
-                }
+            .padding(24)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .background(AtlasTheme.paper.ignoresSafeArea())
+        .navigationTitle("Правила")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Готово") { dismiss() }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("atlas-rules-close")
             }
         }
+        .tint(AtlasTheme.ink)
+    }
+
+    private func section(_ title: String, _ body: String) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.custom("CormorantGaramond-Regular", size: 26, relativeTo: .title3).weight(.semibold))
+                .foregroundStyle(AtlasTheme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Text(body)
+                .font(.body)
+                .foregroundStyle(AtlasTheme.ink)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct AtlasHelpView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                NavigationLink {
+                    AtlasRulesView()
+                } label: {
+                    helpRow("Правила", detail: "Как находить слова и проходить главы", symbol: "text.book.closed")
+                }
+                .accessibilityIdentifier("atlas-help-rules")
+
+                NavigationLink {
+                    AtlasProjectView()
+                } label: {
+                    helpRow("О проекте", detail: "Игра и словарные источники", symbol: "sparkles")
+                }
+                .accessibilityIdentifier("atlas-help-project")
+            }
+            .padding(20)
+            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(AtlasTheme.paper.ignoresSafeArea())
+        .navigationTitle("Справка")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .tint(AtlasTheme.ink)
+    }
+
+    private func helpRow(_ title: String, detail: String, symbol: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(AtlasTheme.paperSecondary)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(AtlasTheme.ink)
+                Text(detail).font(.subheadline).foregroundStyle(AtlasTheme.paperSecondary)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(AtlasTheme.paperSecondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .background(AtlasTheme.paperCard, in: RoundedRectangle(cornerRadius: 16))
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct AtlasProjectView: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                section("Атлас слов", "Составляйте слова, проводя пальцем по буквам, открывайте найденные статьи и собирайте созвездия в учебном пути.")
+                section("Толковый словарь", "В текущих данных указаны С. И. Ожегов, А. П. Евгеньева и В. И. Даль. Часть слов поступает из отдельного GitHub-словаря без толкований; в описании архива происхождение и лицензия корпуса не указаны.")
+            }
+            .padding(24)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(AtlasTheme.paper.ignoresSafeArea())
+        .navigationTitle("О проекте")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
         .tint(AtlasTheme.ink)
     }
 
