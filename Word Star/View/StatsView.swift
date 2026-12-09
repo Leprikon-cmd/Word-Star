@@ -2,6 +2,9 @@ import SwiftUI
 
 struct StatsView: View {
     @EnvironmentObject private var stats: StatsManager
+    @ObservedObject var progressManager: GameProgressManager = .shared
+    var onResumeGame: (GameSnapshot) -> Void = { _ in }
+    @State private var selectedBoardSize = 5
 
     private var registeredFinds: Int {
         stats.foundWords.values.reduce(0, +)
@@ -17,6 +20,7 @@ struct StatsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                wonGamesSection
                 summarySection
                 gamesSection
                 journeySection
@@ -33,6 +37,86 @@ struct StatsView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.light, for: .navigationBar)
         .tint(AtlasTheme.ink)
+    }
+
+    private var selectedWonGames: [GameSnapshot] {
+        progressManager.wonGames.filter { $0.letters.count == selectedBoardSize }
+    }
+
+    private var solvedWonGames: [GameSnapshot] {
+        selectedWonGames.filter { $0.seedWordFound == true && $0.seedWord != nil }
+            .sorted { ($0.seedWord ?? "").localizedStandardCompare($1.seedWord ?? "") == .orderedAscending }
+    }
+
+    private var unsolvedWonGames: [GameSnapshot] {
+        selectedWonGames.filter { $0.seedWordFound != true || $0.seedWord == nil }
+            .sorted { $0.score == $1.score ? ($0.activeGameID?.uuidString ?? "") < ($1.activeGameID?.uuidString ?? "") : $0.score > $1.score }
+    }
+
+    private var wonGamesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Пройденные партии")
+            Picker("Букв в наборе", selection: $selectedBoardSize) {
+                ForEach([3, 5, 7, 9], id: \.self) { count in Text("\(count)").tag(count) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("atlas-won-game-filter")
+
+            if selectedWonGames.isEmpty {
+                Text("Здесь появятся выигранные партии.")
+                    .font(.body).foregroundStyle(AtlasTheme.paperSecondary)
+                    .accessibilityIdentifier("atlas-won-games-empty")
+            } else {
+                ForEach(Dictionary(grouping: solvedWonGames, by: { String(($0.seedWord ?? "").prefix(1)).uppercased() })
+                    .keys.sorted(), id: \.self) { initial in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(initial)
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(AtlasTheme.paperSecondary)
+                        ForEach(solvedWonGames.filter { String(($0.seedWord ?? "").prefix(1)).uppercased() == initial }, id: \.activeGameID) { game in
+                            wonGameRow(game)
+                        }
+                    }
+                }
+
+                if !unsolvedWonGames.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Не разгаданы")
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(AtlasTheme.paperSecondary)
+                        ForEach(unsolvedWonGames, id: \.activeGameID) { game in
+                            wonGameRow(game)
+                        }
+                    }
+                }
+            }
+        }
+        .atlasPaperCard()
+    }
+
+    private func wonGameRow(_ game: GameSnapshot) -> some View {
+        let puzzleLength = game.letters.count
+        let stars = String(repeating: "★", count: puzzleLength)
+        let wordPart = game.seedWordFound == true ? " · \(game.seedWord?.uppercased() ?? "")" : ""
+        return Button { onResumeGame(game) } label: {
+            HStack(spacing: 8) {
+                Text("\(stars)\(wordPart) · \(game.score) из \(game.boardMaximumStars) очков")
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(AtlasTheme.ink)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AtlasTheme.ink.opacity(0.45))
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("atlas-won-game-\(game.activeGameID?.uuidString ?? "missing")")
+        .accessibilityLabel("\(stars)\(wordPart) · \(game.score) из \(game.boardMaximumStars) очков")
+        .accessibilityHint(game.isSurrendered ? "Открывает сохранённый список слов для чтения" : "Возвращает к этой партии")
     }
 
     private var summarySection: some View {

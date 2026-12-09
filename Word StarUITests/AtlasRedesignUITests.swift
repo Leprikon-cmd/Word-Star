@@ -851,4 +851,52 @@ final class AtlasRedesignUITests: XCTestCase {
         scrollPageTo(element("atlas-free-game", in: app), in: app)
         capture("atlas-map-locked-nine-large-type", app: app)
     }
+
+    @MainActor func testWonGameArchiveFiltersSortsAndKeepsUnknownSeedPrivate() {
+        let app = launch(["--atlas-state", "won-archive", "--atlas-screen", "progress"])
+        let filter = app.segmentedControls.matching(identifier: "atlas-won-game-filter").firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 40))
+        let rows = app.descendants(matching: .button).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-")
+        )
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertTrue(rows.element(boundBy: 0).label.contains("АРБУЗ"))
+        XCTAssertTrue(rows.element(boundBy: 1).label.contains("КАРТА"))
+        XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("СОСНА") })
+        XCTAssertTrue(rows.element(boundBy: 1).label.contains("100 из 125 очков"))
+
+        for count in [3, 7, 9] {
+            filter.buttons["\(count)"].tap()
+            XCTAssertEqual(rows.count, 1)
+        }
+        filter.buttons["3"].tap()
+        XCTAssertEqual(rows.count, 1)
+        rows.firstMatch.tap()
+
+        XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 40))
+        XCTAssertEqual(element("atlas-score", in: app).value as? String, "Порог победы: 10 очков")
+        XCTAssertFalse(element("atlas-restart", in: app).exists)
+        XCTAssertFalse(element("atlas-next-game", in: app).exists)
+        XCTAssertFalse(app.staticTexts["КОТ"].exists)
+        element("atlas-word-list", in: app).tap()
+        XCTAssertTrue(app.navigationBars["Слова партии"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["кот"].exists)
+    }
+
+    @MainActor func testScoreVictoryOffersFinishOrContinueAndSurrenderKeepsTheWin() {
+        let app = launch(["--atlas-state", "score-threshold"])
+        XCTAssertTrue(element("atlas-play-remaining", in: app).waitForExistence(timeout: 40))
+        XCTAssertTrue(element("atlas-finish-won-game", in: app).exists)
+        XCTAssertFalse(app.staticTexts["КАРТА"].exists)
+        element("atlas-play-remaining", in: app).tap()
+        XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 5))
+        XCTAssertEqual(element("atlas-score", in: app).label, "Очки: 30")
+        XCTAssertEqual(element("atlas-score", in: app).value as? String, "Порог победы: 25 очков")
+
+        element("atlas-game-menu", in: app).tap()
+        element("atlas-campaign-open-words", in: app).tap()
+        app.buttons["Сдаться и открыть все слова"].tap()
+        XCTAssertTrue(app.staticTexts["Партия завершена. Все ответы раскрыты."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["карта"].firstMatch.exists)
+    }
 }

@@ -282,6 +282,7 @@ struct GameSnapshot: Codable {
     let challengeBonusGranted: Bool?
     let tutorialGoalReached: Bool?
     let tutorialIndependentWordFound: Bool?
+    let activeGameID: UUID?
 
     init(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
          postWinMode: PostWinMode = .normal, isSurrendered: Bool = false,
@@ -291,7 +292,7 @@ struct GameSnapshot: Codable {
          chapterLetterCount: Int? = nil, seedWord: String? = nil,
          seedWordFound: Bool? = nil, tutorialMission: AtlasTutorialMission? = nil,
          challengeBonusGranted: Bool? = nil, tutorialGoalReached: Bool? = nil,
-         tutorialIndependentWordFound: Bool? = nil) {
+         tutorialIndependentWordFound: Bool? = nil, activeGameID: UUID? = nil) {
         self.letterStrings = letters.map(String.init)
         self.foundWords = foundWords
         self.validWords = validWords
@@ -312,6 +313,7 @@ struct GameSnapshot: Codable {
         self.challengeBonusGranted = challengeBonusGranted
         self.tutorialGoalReached = tutorialGoalReached
         self.tutorialIndependentWordFound = tutorialIndependentWordFound
+        self.activeGameID = activeGameID
     }
 
     var hasTutorialIndependentWordAfterSON: Bool {
@@ -330,7 +332,34 @@ struct GameSnapshot: Codable {
                      seedWordFound: seedWordFound, tutorialMission: tutorialMission,
                      challengeBonusGranted: challengeBonusGranted,
                      tutorialGoalReached: tutorialGoalReached,
-                     tutorialIndependentWordFound: tutorialIndependentWordFound)
+                     tutorialIndependentWordFound: tutorialIndependentWordFound,
+                     activeGameID: activeGameID)
+    }
+
+    func hidingVictoryPrompt() -> GameSnapshot {
+        GameSnapshot(letters: letters, foundWords: foundWords, validWords: validWords,
+                     score: score, level: level, postWinMode: postWinMode,
+                     isSurrendered: isSurrendered, isLevelPassed: isLevelPassed,
+                     showWinDialog: false, victoryRegistered: victoryRegistered,
+                     gestureTraces: gestureTraces, pathMode: pathMode,
+                     chapterLetterCount: chapterLetterCount, seedWord: seedWord,
+                     seedWordFound: seedWordFound, tutorialMission: tutorialMission,
+                     challengeBonusGranted: challengeBonusGranted,
+                     tutorialGoalReached: tutorialGoalReached,
+                     tutorialIndependentWordFound: tutorialIndependentWordFound,
+                     activeGameID: activeGameID)
+    }
+
+    var boardMaximumStars: Int {
+        let admissibleWords = Set(validWords)
+        let wordStars = admissibleWords.reduce(0) { $0 + GameViewModel.stars(forLength: $1.count) }
+        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
+        let fullSetBonus = pathMode == .tutorial || pathMode == .guidedFive ? 0 : admissibleWords.count * 5
+        return wordStars + seedBonus + fullSetBonus
+    }
+
+    var victoryThreshold: Int {
+        OrdinaryVictoryRules.threshold(words: validWords, letterCount: letters.count, seedWord: seedWord)
     }
 }
 
@@ -341,9 +370,18 @@ final class GameProgressManager: ObservableObject {
     private let tutorialSnapshotKey = "tutorial_progress_snapshot_v1"
     private let freeThreeSnapshotKey = "free_three_progress_snapshot_v1"
     private let guidedFiveSnapshotKey = "guided_five_progress_snapshot_v1"
+    private let wonGamesKey = "won_games_archive_v1"
     private let legacyKeys = ["progress_letters", "progress_foundWords", "progress_validWords", "progress_score", "progress_level"]
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    @Published private(set) var wonGames: [GameSnapshot] = []
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: wonGamesKey),
+           let decoded = try? JSONDecoder().decode([GameSnapshot].self, from: data) {
+            wonGames = decoded.filter { $0.victoryRegistered && Self.isArchivable($0) }
+        }
+    }
 
     func saveProgress(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
                       postWinMode: PostWinMode = .normal, isSurrendered: Bool = false,
@@ -352,7 +390,7 @@ final class GameProgressManager: ObservableObject {
                       chapterLetterCount: Int? = nil, seedWord: String? = nil,
                       seedWordFound: Bool? = nil, tutorialMission: AtlasTutorialMission? = nil,
                       challengeBonusGranted: Bool? = nil, tutorialGoalReached: Bool? = nil,
-                      tutorialIndependentWordFound: Bool? = nil) {
+                      tutorialIndependentWordFound: Bool? = nil, activeGameID: UUID? = nil) {
         let snapshot = GameSnapshot(letters: letters, foundWords: foundWords, validWords: validWords,
                                     score: score, level: level, postWinMode: postWinMode,
                                     isSurrendered: isSurrendered, isLevelPassed: isLevelPassed,
@@ -363,18 +401,80 @@ final class GameProgressManager: ObservableObject {
                                     tutorialMission: tutorialMission,
                                     challengeBonusGranted: challengeBonusGranted,
                                     tutorialGoalReached: tutorialGoalReached,
-                                    tutorialIndependentWordFound: tutorialIndependentWordFound)
-        store(snapshot)
+                                    tutorialIndependentWordFound: tutorialIndependentWordFound,
+                                    activeGameID: activeGameID)
+        saveProgress(snapshot)
     }
 
-    func saveCorrectedLayout(from snapshot: GameSnapshot, letters: [Character]) {
-        store(snapshot.correctingLetters(letters))
+    func saveProgress(_ snapshot: GameSnapshot, archivedGameID: UUID? = nil) {
+        if let archivedGameID {
+            updateWonGame(snapshot, id: archivedGameID)
+            return
+        }
+        store(snapshot)
+        if snapshot.victoryRegistered { saveWonGame(snapshot) }
+    }
+
+    func saveCorrectedLayout(from snapshot: GameSnapshot, letters: [Character], archivedGameID: UUID? = nil) {
+        saveProgress(snapshot.correctingLetters(letters), archivedGameID: archivedGameID)
     }
 
     private func store(_ snapshot: GameSnapshot) {
         let key = snapshotKey(for: snapshot.pathMode)
         do { defaults.set(try JSONEncoder().encode(snapshot), forKey: key) }
         catch { print("Ошибка сохранения прогресса: \(error)") }
+    }
+
+    func wonGame(id: UUID) -> GameSnapshot? {
+        wonGames.first(where: { $0.activeGameID == id })
+    }
+
+    func updateWonGame(_ snapshot: GameSnapshot, id: UUID) {
+        guard snapshot.activeGameID == id,
+              wonGames.contains(where: { $0.activeGameID == id }) else { return }
+        saveWonGame(snapshot)
+    }
+
+    private func saveWonGame(_ snapshot: GameSnapshot) {
+        guard Self.isArchivable(snapshot), snapshot.victoryRegistered else { return }
+        let id = snapshot.activeGameID ?? UUID()
+        let archived: GameSnapshot
+        if snapshot.activeGameID == id {
+            archived = snapshot
+        } else {
+            archived = GameSnapshot(letters: snapshot.letters, foundWords: snapshot.foundWords,
+                                    validWords: snapshot.validWords, score: snapshot.score, level: snapshot.level,
+                                    postWinMode: snapshot.postWinMode, isSurrendered: snapshot.isSurrendered,
+                                    isLevelPassed: snapshot.isLevelPassed, showWinDialog: snapshot.showWinDialog,
+                                    victoryRegistered: snapshot.victoryRegistered, gestureTraces: snapshot.gestureTraces,
+                                    pathMode: snapshot.pathMode, chapterLetterCount: snapshot.chapterLetterCount,
+                                    seedWord: snapshot.seedWord, seedWordFound: snapshot.seedWordFound,
+                                    tutorialMission: snapshot.tutorialMission,
+                                    challengeBonusGranted: snapshot.challengeBonusGranted,
+                                    tutorialGoalReached: snapshot.tutorialGoalReached,
+                                    tutorialIndependentWordFound: snapshot.tutorialIndependentWordFound,
+                                    activeGameID: id)
+        }
+        if let index = wonGames.firstIndex(where: { $0.activeGameID == id }) {
+            wonGames[index] = archived
+        } else {
+            wonGames.append(archived)
+        }
+        wonGames.sort(by: Self.archiveSort)
+        if let data = try? JSONEncoder().encode(wonGames) { defaults.set(data, forKey: wonGamesKey) }
+    }
+
+    private static func isArchivable(_ snapshot: GameSnapshot) -> Bool {
+        snapshot.pathMode != .tutorial && snapshot.pathMode != .guidedFive
+    }
+
+    private static func archiveSort(_ lhs: GameSnapshot, _ rhs: GameSnapshot) -> Bool {
+        let lhsSolved = lhs.seedWordFound == true
+        let rhsSolved = rhs.seedWordFound == true
+        if lhsSolved != rhsSolved { return lhsSolved }
+        if lhsSolved, lhs.seedWord != rhs.seedWord { return (lhs.seedWord ?? "") < (rhs.seedWord ?? "") }
+        if lhs.letters.count != rhs.letters.count { return lhs.letters.count < rhs.letters.count }
+        return (lhs.activeGameID?.uuidString ?? "") < (rhs.activeGameID?.uuidString ?? "")
     }
 
     func loadProgress(pathMode: GamePathMode? = nil) -> GameSnapshot? {

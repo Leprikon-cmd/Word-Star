@@ -37,6 +37,9 @@ struct AtlasDebugHarness: View {
         if state == "ui-five-traces" {
             letters = Array("сосна")
             words = ["сон", "нос", "сосна", "сос", "насос"]
+        } else if state == "score-threshold" {
+            letters = Array("карта")
+            words = ["карта", "кат", "кар", "ка", "ар", "так"]
         } else if state == "layout-answer" {
             let answer = count == 9 ? "мороженое" : "деревня"
             letters = Array(answer)
@@ -76,6 +79,7 @@ struct AtlasDebugHarness: View {
         let foundWords: [String]
         switch state {
         case "ui-five-traces": foundWords = ["сон", "нос", "сосна"]
+        case "score-threshold": foundWords = ["ка", "ар"]
         case "progress", "repeat": foundWords = ["дуб"]
         case "journey-ready": foundWords = ["ок", "то"]
         case "journey-birth": foundWords = ["от"]
@@ -121,6 +125,8 @@ struct AtlasDebugHarness: View {
             fixtureSeedWord = "ко"
         } else if state == "ui-five-traces" {
             fixtureSeedWord = "сосна"
+        } else if state == "score-threshold" {
+            fixtureSeedWord = "карта"
         } else if state == "guided-five-goal" || state == "guided-five-full" {
             fixtureSeedWord = "хобот"
         } else {
@@ -131,13 +137,16 @@ struct AtlasDebugHarness: View {
                                   score: state == "tutorial-first-goal" ? 10
                                     : (state == "guided-five-goal" ? 15
                                     : (state == "guided-five-full" ? 95
-                                    : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0)))), level: 1,
+                                    : (state == "score-threshold" ? GameViewModel.ordinaryVictoryScore
+                                    : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0))))), level: 1,
                                   postWinMode: state == "challenge" ? .challenge : .normal,
                                   isSurrendered: state == "surrendered" || state == "journey-surrendered",
-                                  isLevelPassed: state == "modes" || state == "journey-full" || state == "journey-partial",
+                                  isLevelPassed: state == "modes" || state == "journey-full" || state == "journey-partial" || state == "score-threshold",
                                   showWinDialog: state == "victory"
                                     || state == "tutorial-campaign-complete" || state == "free-three-won"
-                                    || state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full", gestureTraces: traces,
+                                    || state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full"
+                                    || state == "score-threshold",
+                                  victoryRegistered: state == "score-threshold", gestureTraces: traces,
                                   pathMode: state == "tutorial-campaign-complete"
                                     || state == "tutorial-first-goal"
                                     ? .tutorial : (state == "guided-five-goal" || state == "guided-five-full"
@@ -149,7 +158,27 @@ struct AtlasDebugHarness: View {
                                     : ((state == "tutorial-first-goal" || state == "tutorial-first-move") ? .firstStars : nil),
                                   challengeBonusGranted: state == "guided-five-full",
                                   tutorialGoalReached: state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full",
-                                  tutorialIndependentWordFound: state == "tutorial-first-goal")
+                                  tutorialIndependentWordFound: state == "tutorial-first-goal",
+                                  activeGameID: state == "score-threshold"
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil)
+        }
+
+        if state == "won-archive" {
+            let examples: [(String, [Character], [String], [String], Int, String, Bool)] = [
+                ("three-hidden", Array("кот"), ["кот", "ок", "то"], [], 15, "кот", false),
+                ("five-solved", Array("карта"), ["карта", "ка", "ар", "рт", "та", "ат", "ра", "ак", "кр", "тр"],
+                 ["карта", "ка", "ар", "рт", "та", "ат", "ра", "ак", "кр", "тр"], 100, "карта", true),
+                ("five-solved-earlier", Array("арбуз"), ["арбуз", "ар", "бар", "аз", "ра"], ["арбуз"], 60, "арбуз", true),
+                ("five-hidden", Array("сосна"), ["сосна", "сон", "нос", "сос", "нас"], ["сон", "нос"], 25, "сосна", false),
+                ("seven-solved", Array("деревня"), ["деревня", "дерев", "дерн", "дер", "яд"], ["деревня"], 50, "деревня", true),
+                ("nine-hidden", Array("мороженое"), ["мороженое", "море", "еж", "ром"], ["море"], 20, "мороженое", false)
+            ]
+            for (_, letters, words, found, score, seedWord, seedFound) in examples {
+                progress.saveProgress(letters: letters, foundWords: found, validWords: words,
+                                      score: score, level: 1, isLevelPassed: true,
+                                      victoryRegistered: true, seedWord: seedWord,
+                                      seedWordFound: seedFound)
+            }
         }
 
         let selectedCampaignMission = value("--atlas-campaign-mission").flatMap(Int.init)
@@ -219,7 +248,7 @@ struct AtlasDebugHarness: View {
         case "map":
             initialPath = [.journey]
             showProgressTab = false
-        case "progress":
+        case "progress", "won-archive":
             initialPath = []
             showProgressTab = true
         default:

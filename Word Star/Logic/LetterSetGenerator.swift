@@ -13,6 +13,29 @@ struct LetterSet: Sendable {
     let seedWord: String?
 }
 
+enum OrdinaryVictoryRules {
+    static let target = 30
+    static let maximumRequiredWordLength = 5
+
+    static func shortMediumPoints(words: some Sequence<String>, letterCount: Int,
+                                  seedWord: String?) -> Int {
+        guard letterCount >= 2 else { return 0 }
+        let maximumLength = min(maximumRequiredWordLength, letterCount)
+        return Set(words).reduce(into: 0) { total, word in
+            guard word != seedWord, (2...maximumLength).contains(word.count) else { return }
+            // Older saves did not always retain the seed. Conservatively avoid
+            // making any board-length word mandatory when its identity is unknown.
+            if seedWord == nil && word.count == letterCount { return }
+            total += GameViewModel.stars(forLength: word.count)
+        }
+    }
+
+    static func threshold(words: some Sequence<String>, letterCount: Int,
+                          seedWord: String?) -> Int {
+        min(target, shortMediumPoints(words: words, letterCount: letterCount, seedWord: seedWord))
+    }
+}
+
 // 🔁 Генератор набора букв: выбирает 5 букв и ищет все возможные слова
 final class LetterSetGenerator {
 
@@ -48,7 +71,7 @@ final class LetterSetGenerator {
     static func generateSet<R: RandomNumberGenerator>(from allWords: Set<String>, letterCount: Int,
                                                         maxCandidates: Int = 256,
                                                         using random: inout R) -> LetterSet? {
-        guard letterCount > 0, maxCandidates > 0, !Task.isCancelled else { return nil }
+        guard letterCount >= 2, maxCandidates > 0, !Task.isCancelled else { return nil }
 
         let prepared = allWords.compactMap { word -> Candidate? in
             guard !Task.isCancelled, word.count >= 2 else { return nil }
@@ -57,7 +80,15 @@ final class LetterSetGenerator {
         guard !Task.isCancelled else { return nil }
 
         let byLength = Dictionary(grouping: prepared, by: \.length)
-        let candidates = (byLength[letterCount] ?? []).sorted { $0.word < $1.word }
+        let maximumShortMediumLength = min(OrdinaryVictoryRules.maximumRequiredWordLength, letterCount)
+        let shortMediumBySymbols = Dictionary(grouping: prepared.filter {
+            (2...maximumShortMediumLength).contains($0.length)
+        }, by: \.symbols)
+        let viableBases = (byLength[letterCount] ?? []).filter { base in
+            Self.hasShortMediumAlternative(to: base.word, symbols: base.symbols,
+                                           groupedWords: shortMediumBySymbols)
+        }
+        let candidates = viableBases.sorted { $0.word < $1.word }
             .shuffled(using: &random).prefix(maxCandidates)
 
         for base in candidates {
@@ -68,6 +99,8 @@ final class LetterSetGenerator {
             guard !Task.isCancelled else { return nil }
             guard matching.count >= letterCount,
                   matching.contains(where: { $0.length >= letterCount }) else { continue }
+            guard OrdinaryVictoryRules.threshold(words: matching.map(\.word), letterCount: letterCount,
+                                                 seedWord: base.word) > 0 else { continue }
             let baseLetters = Array(base.word)
             let letters: [Character]
             if letterCount == 7 || letterCount == 9 {
@@ -80,6 +113,20 @@ final class LetterSetGenerator {
             return LetterSet(letters: letters, words: Set(matching.map(\.word)), seedWord: base.word)
         }
         return nil
+    }
+
+    private static func hasShortMediumAlternative(to seedWord: String, symbols: Set<Character>,
+                                                   groupedWords: [Set<Character>: [Candidate]]) -> Bool {
+        let alphabet = Array(symbols)
+        guard alphabet.count < Int.bitWidth else { return false }
+        for subsetMask in 0..<(1 << alphabet.count) {
+            var subset = Set<Character>()
+            for index in alphabet.indices where subsetMask & (1 << index) != 0 {
+                subset.insert(alphabet[index])
+            }
+            if groupedWords[subset]?.contains(where: { $0.word != seedWord }) == true { return true }
+        }
+        return false
     }
 
 }
