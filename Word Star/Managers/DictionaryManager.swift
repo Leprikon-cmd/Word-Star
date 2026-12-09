@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Combine
 
 // 📘 Структура одного словарного элемента
 struct DictionaryItem: Codable {
@@ -18,7 +19,15 @@ struct DictionaryItem: Codable {
 class DictionaryManager: ObservableObject {
     static let shared = DictionaryManager() // 🔂 глобальный доступ
     
-    private init() {
+    private let settings: SettingsManager
+    private let dictionaryURL: URL?
+    private var didLoad = false
+    private var cachedAuthors: Set<String>?
+
+    init(settings: SettingsManager = .shared,
+         dictionaryURL: URL? = Bundle.main.url(forResource: "dictionary", withExtension: "json")) {
+        self.settings = settings
+        self.dictionaryURL = dictionaryURL
         loadWords()
     }
     
@@ -30,7 +39,9 @@ class DictionaryManager: ObservableObject {
     
     // 📥 Загрузка из dictionary.json в бандле
     func loadWords() {
-        guard let url = Bundle.main.url(forResource: "dictionary", withExtension: "json") else {
+        guard !didLoad else { return }
+        didLoad = true
+        guard let url = dictionaryURL else {
             print("❌ Файл словаря не найден")
             return
         }
@@ -40,55 +51,25 @@ class DictionaryManager: ObservableObject {
             let decoder = JSONDecoder()
             let items = try decoder.decode([DictionaryItem].self, from: data)
 
-            let enabledAuthors = SettingsManager.shared.enabledAuthors
-
-            fullDictionary.removeAll()
-            allWords.removeAll()
-
-            var withoutDefinition = 0
-
             for item in items {
-                let word = item.word.lowercased()
-                let trimmedDefinition = item.definition.trimmingCharacters(in: .whitespacesAndNewlines)
-
-                let itemAuthors = item.author
-                    .components(separatedBy: ",")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-
-                let hasMatchingAuthor = itemAuthors.contains(where: { enabledAuthors.contains($0) })
-
-                let isGithubEntry = trimmedDefinition.isEmpty || item.author == "нет"
-                let githubAllowed = enabledAuthors.contains("нет")
-
-                // ❌ Пропускаем гитхабовские, если они отключены
-                if isGithubEntry && !githubAllowed {
-                    continue
-                }
-
-                // ❌ Пропускаем слова от авторов, не включённых в настройках
-                if !hasMatchingAuthor {
-                    continue
-                }
-
-                if trimmedDefinition.isEmpty {
-                    withoutDefinition += 1
-                }
-
-                fullDictionary[word] = item
-                allWords.insert(word)
+                fullDictionary[item.word.lowercased()] = item
             }
-
-            print("📉 Слов без определения: \(withoutDefinition)")
-            print("✅ Слов загружено после фильтрации: \(allWords.count)")
 
         } catch {
             print("💥 Ошибка загрузки словаря: \(error.localizedDescription)")
         }
     }
+
+    private func isIncluded(_ item: DictionaryItem, authors: Set<String>) -> Bool {
+        let isGithubEntry = item.definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || item.author == "нет"
+        if isGithubEntry && !authors.contains("нет") { return false }
+        let itemAuthors = item.author.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        return itemAuthors.contains(where: authors.contains)
+    }
     
     // 🔒 Проверка, разрешено ли показывать определение слова (по автору)
     func isDefinitionVisible(for item: DictionaryItem) -> Bool {
-        for author in SettingsManager.shared.enabledAuthors {
+        for author in settings.enabledAuthors {
             if item.author.contains(author) {
                 return true
             }
@@ -98,15 +79,24 @@ class DictionaryManager: ObservableObject {
     
     // 🔍 Получить все слова
     func getWords() -> Set<String> {
+        let authors = settings.enabledAuthors
+        if cachedAuthors != authors {
+            allWords = Set(fullDictionary.compactMap { word, item in
+                isIncluded(item, authors: authors) ? word : nil
+            })
+            cachedAuthors = authors
+        }
         return allWords
     }
     
     func getDefinition(for word: String) -> String {
-        guard let item = fullDictionary[word.lowercased()] else {
+        getDefinition(for: word, enabledAuthors: settings.enabledAuthors)
+    }
+
+    func getDefinition(for word: String, enabledAuthors enabled: Set<String>) -> String {
+        guard let item = fullDictionary[word.lowercased()], isIncluded(item, authors: enabled) else {
             return "Нет определения"
         }
-        
-        let enabled = SettingsManager.shared.enabledAuthors
         
         // если определение не содержит подписи авторов — просто проверим по мета-автору
         if !item.definition.contains("\n/") {

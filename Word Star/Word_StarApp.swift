@@ -11,7 +11,15 @@ import SwiftUI
 struct Word_StarApp: App {
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--atlas-ui-test") {
+                AtlasDebugHarness(arguments: ProcessInfo.processInfo.arguments)
+            } else {
+                ContentView()
+            }
+            #else
             ContentView()
+            #endif
         }
     }
 }

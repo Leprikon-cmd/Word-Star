@@ -24,16 +24,17 @@ final class GameLogic {
     /// Генерирует новый уровень: буквы + допустимые слова
     func generateNewLevel(from generator: LetterSetGenerator) {
         if let set = generator.generateSet() {
-            currentLetters = set.letters
-            validWords = set.words
+            load(set)
             print("📥 Сгенерированы буквы: \(currentLetters)")
             print("✅ Найдено слов: \(validWords.count)")
         } else {
-            // 🔁 Резервный набор на случай ошибки
-            currentLetters = ["А", "Р", "С", "Т", "У"]
-            validWords = []
-            print("⚠️ Ошибка генерации — использован запасной набор")
+            print("⚠️ Не удалось подобрать набор букв")
         }
+    }
+
+    func load(_ set: LetterSet) {
+        currentLetters = set.letters
+        validWords = set.words
     }
     
     // MARK: - ✅ Проверка слова

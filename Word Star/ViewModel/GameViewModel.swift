@@ -1,240 +1,599 @@
-//
-//  GameViewModel.swift
-//  Word Star
-//
-//  Created by Евгений Зотчик on 28.05.2025.
-//
 import Foundation
 import SwiftUI
 
-// 🎯 Режим после завершения уровня
 enum PostWinMode: String, Codable, CaseIterable, Hashable {
-    case normal        // Обычный режим
-    case explorer      // Режим исследователя (без штрафов)
-    case challenge     // Вызов (с бонусами)
+    case normal
+    case explorer
+    case challenge
 }
 
-// 🎮 ViewModel — связывает UI и игровую логику
-class GameViewModel: ObservableObject {
+final class GameViewModel: ObservableObject {
+    @Published var letters: [Character] = []
+    @Published var level: Int = 1
+    @Published var selectedLetters: [Character] = []
+    @Published var result: String = ""
+    @Published var validWords: [String] = []
+    @Published var foundWords: [String] = []
+    @Published var score: Int = 0
+    @Published var scoringFeedback: String?
+    @Published private(set) var tutorialIndependentWordFound = false
+    @Published var showWinDialog = false
+    @Published var lastResultSymbol: String?
+    @Published var showOverlay = false
+    @Published var isLevelPassed = false
+    @Published var postWinMode: PostWinMode = .normal
+    @Published var isSurrendered = false
+    @Published private(set) var gestureTraces: [AtlasGestureTrace] = []
+    @Published private(set) var seedWord: String?
+    @Published private(set) var seedWordFound = false
+    @Published private(set) var sourceWordMessage: String?
+    @Published private(set) var isPreparing = false
+    @Published private(set) var preparationFailed = false
 
-    // 📦 Published-свойства, которые следят за изменениями
-    @Published var letters: [Character] = []          // текущий набор букв
-    @Published var level: Int = 1                     // текущий уровень
-    @Published var selectedLetters: [Character] = []  // 🔤 Слово в процессе составления
-    @Published var result: String = ""                // ✅ Последний результат
-    @Published var validWords: [String] = []          // 📋 Все допустимые слова
-    @Published var foundWords: [String] = []          // 🧠 Найденные игроком слова
-    @Published var score: Int = 0                     // 🧮 Очки
-    @Published var showWinDialog: Bool = false        // 🏆 Победа
-    @Published var lastResultSymbol: String? = nil    // ✅ или ❌ после ввода
-    @Published var showOverlay: Bool = false          // 🔲 для будущих оверлеев
-    @Published var isLevelPassed: Bool = false        // ✅ Уровень пройден по упрощённой логике
-    @Published var postWinMode: PostWinMode = .normal // 🔁 Текущий режим
-    @Published var isSurrendered: Bool = false        // ⚑ Игрок сдался
-
-    private var lastAddedChar: Character? = nil      // 🔐 на будущее — защита от повтора буквы
-
-    // 📚 Основные зависимости
+    private var lastAddedChar: Character?
     private let dictionaryManager: DictionaryManager
-    private let letterSetGenerator: LetterSetGenerator
-    private let progressManager = GameProgressManager.shared
+    private let progressManager: GameProgressManager
+    private let statsManager: StatsManager
+    private let journeyProgressManager: JourneyProgressManager
+    private let tutorialProgressManager: TutorialProgressManager
+    private var victoryRegistered = false
+    private(set) var challengeBonusGranted = false
+    private var requestID: UUID?
+    private var preparationWorker: Task<LetterSet?, Never>?
+    private var sourceWordMessageID = UUID()
+    private var requestedPathMode: GamePathMode
+    private var requestedChapterCount: Int?
+    private var requestedTutorialMission: AtlasTutorialMission?
+    private var requestedPostWinMode: PostWinMode = .normal
 
     let gameLogic: GameLogic
+    private(set) var pathMode: GamePathMode = .free
+    private(set) var chapterLetterCount: Int?
+    private(set) var tutorialMission: AtlasTutorialMission?
 
-    // ⚙️ Конструктор с возможностью принудительно начать новую игру
-    init(dictionaryManager: DictionaryManager, generator: LetterSetGenerator, gameLogic: GameLogic, forceNewGame: Bool = false) {
+    init(dictionaryManager: DictionaryManager, generator: LetterSetGenerator, gameLogic: GameLogic,
+         forceNewGame: Bool = false, journeyChapterLetterCount: Int? = nil,
+         progressManager: GameProgressManager = .shared,
+         statsManager: StatsManager = .shared,
+         journeyProgressManager: JourneyProgressManager = .shared,
+         tutorialProgressManager: TutorialProgressManager = .shared,
+         tutorialMission: AtlasTutorialMission? = nil,
+         freeLetterCount: Int? = nil,
+         guidedFiveIntroduction: Bool = false) {
         self.dictionaryManager = dictionaryManager
-        self.letterSetGenerator = generator
         self.gameLogic = gameLogic
+        self.progressManager = progressManager
+        self.statsManager = statsManager
+        self.journeyProgressManager = journeyProgressManager
+        self.tutorialProgressManager = tutorialProgressManager
+        self.requestedPathMode = guidedFiveIntroduction ? .guidedFive
+            : (tutorialMission != nil ? .tutorial : (freeLetterCount == 3 ? .freeThree : (journeyChapterLetterCount == nil ? .free : .journey)))
+        self.requestedChapterCount = journeyChapterLetterCount ?? (tutorialMission == nil ? freeLetterCount : nil)
+        self.requestedTutorialMission = tutorialMission
 
-        if forceNewGame {
-            print("🧼 Принудительно новая игра")
-            startNewGame()
-        } else if let saved = progressManager.loadProgress() {
-            print("📦 Загружаем сохранённую игру")
+        let savedProgress = progressManager.loadProgress(pathMode: requestedPathMode == .free ? nil : requestedPathMode)
+        if !forceNewGame, let saved = savedProgress {
+            letters = saved.letters
+            validWords = Self.sortedWords(saved.validWords)
+            foundWords = saved.foundWords
+            score = saved.score
+            level = saved.level
+            postWinMode = saved.postWinMode
+            isSurrendered = saved.isSurrendered
+            gestureTraces = saved.gestureTraces ?? []
+            seedWord = saved.seedWord
+            seedWordFound = saved.seedWord.map {
+                saved.foundWords.contains($0) || (saved.seedWordFound ?? false)
+            } ?? false
+            isLevelPassed = saved.isLevelPassed
+            showWinDialog = saved.showWinDialog
+            victoryRegistered = saved.victoryRegistered
+            challengeBonusGranted = saved.challengeBonusGranted ?? false
+            tutorialIndependentWordFound = saved.hasTutorialIndependentWordAfterSON
+            if saved.pathMode == .tutorial, let mission = saved.tutorialMission {
+                pathMode = .tutorial
+                self.tutorialMission = mission
+                requestedTutorialMission = mission
+                chapterLetterCount = nil
+            } else if saved.pathMode == .freeThree {
+                pathMode = .freeThree
+                chapterLetterCount = nil
+            } else if saved.pathMode == .guidedFive {
+                pathMode = .guidedFive
+                chapterLetterCount = nil
+            } else if saved.pathMode == .journey,
+               let count = saved.chapterLetterCount,
+               AtlasJourney.chapterCounts.contains(count) {
+                pathMode = .journey
+                chapterLetterCount = count
+            } else {
+                pathMode = .free
+                chapterLetterCount = nil
+            }
+            requestedPathMode = pathMode
+            requestedChapterCount = chapterLetterCount
+            requestedPostWinMode = postWinMode
+            let correctedLetters = Self.correctedSavedLayout(saved: saved)
+            if let correctedLetters { letters = correctedLetters }
+            if isGuidedTutorialStage && !tutorialGoalReached && !hasRecordedTutorialVictory {
+                // The saved flags describe presentation, not proof of a win.
+                // Keep the words and stars and evaluate the current objective.
+                showWinDialog = false
+                isLevelPassed = false
+                victoryRegistered = false
+            }
+            gameLogic.loadState(letters: letters, validWords: saved.validWords, foundWords: Set(saved.foundWords))
 
-            // 🎮 Восстанавливаем всё
-            self.letters = saved.letters
-            self.validWords = saved.validWords
-            self.foundWords = saved.foundWords
-            self.score = saved.score
-            self.level = saved.level
+            if pathMode != .tutorial && hasFoundAllValidWords && !showWinDialog {
+                // Surface old completed saves without changing their score or awarding a retroactive bonus.
+                isLevelPassed = true
+            }
 
-            gameLogic.loadState(
-                letters: saved.letters,
-                validWords: saved.validWords,
-                foundWords: Set(saved.foundWords)
-            )
-
-            updateWords()
-        } else {
-            print("🆕 Прогресса нет — старт новой игры")
-            startNewGame()
+            if saved.isLegacy {
+                let completed = meetsCompletionCondition()
+                isLevelPassed = completed
+                victoryRegistered = completed
+                saveProgress()
+            }
+            if !saved.isLegacy, let correctedLetters {
+                progressManager.saveCorrectedLayout(from: saved, letters: correctedLetters)
+            }
         }
     }
 
-    // 🔁 Генерация нового уровня
-    func startNewGame() {
-        gameLogic.generateNewLevel(from: letterSetGenerator)
-        letters = gameLogic.getLetters()
-        validWords = gameLogic.getValidWords().sorted(by: { $0.count == $1.count ? $0 < $1 : $0.count > $1.count })
+    private static func correctedSavedLayout(saved: GameSnapshot) -> [Character]? {
+        let letters = saved.letters
+        guard letters.count == 7 || letters.count == 9 else { return nil }
+
+        let answer: String?
+        if saved.pathMode == .tutorial, let mission = saved.tutorialMission {
+            answer = mission.riddleAnswer ?? String(mission.letters)
+        } else if let seedWord = saved.seedWord, seedWord.count == letters.count,
+                  seedWord.sorted() == letters.sorted() {
+            answer = seedWord
+        } else {
+            let candidates = Set(saved.validWords.filter {
+                $0.count == letters.count && $0.sorted() == letters.sorted()
+            })
+            answer = candidates.count == 1 ? candidates.first : nil
+        }
+
+        guard let answer,
+              AtlasBoardGeometry.readsAnswerAroundBoard(answer, letters: letters) else { return nil }
+        var random = SystemRandomNumberGenerator()
+        return AtlasBoardGeometry.safeRandomLayout(letters: letters, answer: answer, using: &random)
+    }
+
+    @MainActor func prepareInitialGameIfNeeded() {
+        guard letters.isEmpty, !isPreparing else { return }
+        requestNewSet(pathMode: requestedPathMode, chapterCount: requestedChapterCount,
+                      postWinMode: requestedPostWinMode, tutorialMission: requestedTutorialMission)
+    }
+
+    @MainActor func retryPreparation() {
+        guard preparationFailed else { return }
+        requestNewSet(pathMode: requestedPathMode, chapterCount: requestedChapterCount,
+                      postWinMode: requestedPostWinMode, tutorialMission: requestedTutorialMission)
+    }
+
+    @MainActor func cancelPreparation() {
+        requestID = UUID()
+        preparationWorker?.cancel()
+        preparationWorker = nil
+        isPreparing = false
+        preparationFailed = false
+    }
+
+    @MainActor func startNewGame() {
+        requestNewGame(letterCount: 5)
+    }
+
+    @MainActor func startNewGame(letterCount: Int) {
+        requestNewGame(letterCount: letterCount)
+    }
+
+    @MainActor private func requestNewGame(letterCount: Int) {
+        requestNewSet(pathMode: .free, chapterCount: letterCount, postWinMode: .normal,
+                      freeLetterCount: letterCount)
+    }
+
+    @MainActor func startTutorialMission(_ mission: AtlasTutorialMission) {
+        requestNewSet(pathMode: .tutorial, chapterCount: nil, postWinMode: .normal, tutorialMission: mission)
+    }
+
+    @MainActor func startNextChapter() {
+        guard pathMode == .journey, let nextChapterLetterCount else { return }
+        requestNewSet(pathMode: .journey, chapterCount: nextChapterLetterCount, postWinMode: .normal)
+    }
+
+    @MainActor func resetGame() {
+        let resetLetterCount = pathMode == .freeThree ? letters.count
+            : (pathMode == .free && (letters.count == 7 || letters.count == 9) ? letters.count : chapterLetterCount)
+        requestNewSet(pathMode: pathMode, chapterCount: resetLetterCount, postWinMode: postWinMode,
+                      tutorialMission: tutorialMission)
+    }
+
+    @MainActor private func requestNewSet(pathMode newPathMode: GamePathMode, chapterCount: Int?, postWinMode newMode: PostWinMode,
+                                          tutorialMission newMission: AtlasTutorialMission? = nil,
+                                          freeLetterCount: Int? = nil) {
+        cancelPreparation()
+        let request = UUID()
+        requestID = request
+        requestedPathMode = newPathMode
+        requestedChapterCount = chapterCount
+        requestedPostWinMode = newMode
+        requestedTutorialMission = newMission
+        preparationFailed = false
+        isPreparing = true
+
+        // DictionaryManager is read on the main actor; the worker receives only values.
+        let wordSnapshot = dictionaryManager.getWords()
+        let count = freeLetterCount ?? chapterCount ?? 5
+        let worker = Task.detached(priority: .userInitiated) {
+            if let newMission { return AtlasTutorialMission.makeSet(for: newMission, from: wordSnapshot) }
+            if newPathMode == .guidedFive { return AtlasFiveLetterIntroduction.makeSet(from: wordSnapshot) }
+            return LetterSetGenerator.generateSet(from: wordSnapshot, letterCount: count)
+        }
+        preparationWorker = worker
+        Task { @MainActor [weak self] in
+            let prepared = await worker.value
+            guard let self, self.requestID == request else { return }
+            self.preparationWorker = nil
+            self.isPreparing = false
+            guard !Task.isCancelled else { return }
+            guard let prepared else {
+                self.preparationFailed = true
+                return
+            }
+            self.apply(prepared, pathMode: newPathMode, chapterCount: chapterCount, postWinMode: newMode,
+                       tutorialMission: newMission)
+        }
+    }
+
+    @MainActor private func apply(_ set: LetterSet, pathMode newPathMode: GamePathMode,
+                       chapterCount: Int?, postWinMode newMode: PostWinMode,
+                       tutorialMission newMission: AtlasTutorialMission? = nil) {
+        gameLogic.load(set)
+        letters = set.letters
+        validWords = Self.sortedWords(set.words)
         foundWords = []
+        gestureTraces = []
+        seedWord = set.seedWord
+        seedWordFound = false
+        sourceWordMessage = nil
+        sourceWordMessageID = UUID()
         score = 0
+        scoringFeedback = nil
         level = 1
         result = ""
         showWinDialog = false
-        isSurrendered = false // 🔁 сбрасываем флаг "Сдался"
-        postWinMode = .normal // 🧹 Сброс режима на стандартный
+        tutorialIndependentWordFound = false
+        isSurrendered = false
+        postWinMode = newMode
+        isLevelPassed = false
+        victoryRegistered = false
+        challengeBonusGranted = false
+        selectedLetters = []
+        lastAddedChar = nil
+        lastResultSymbol = nil
+        showOverlay = false
+        pathMode = newPathMode
+        chapterLetterCount = newPathMode == .journey ? chapterCount : nil
+        tutorialMission = newPathMode == .tutorial ? newMission : nil
+        saveProgress()
     }
 
-    // 🧠 Загрузка состояния из сохранённого (например, в GameProgressManager.restoreGame)
+    func selectPostWinMode(_ mode: PostWinMode) {
+        guard pathMode != .tutorial, !isSurrendered, remainingValidWordCount > 0 else { return }
+        postWinMode = mode
+        isLevelPassed = false
+        saveProgress()
+    }
+
+    func continueAfterVictory() {
+        guard pathMode != .tutorial, !isSurrendered, remainingValidWordCount > 0 else { return }
+        postWinMode = .normal
+        showWinDialog = false
+        isLevelPassed = false
+        saveProgress()
+    }
+
+    func continueTutorialAfterGoal() {
+        guard isGuidedTutorialStage, tutorialGoalReached, remainingValidWordCount > 0 else { return }
+        showWinDialog = false
+        saveProgress()
+    }
+
+    var hasRecordedTutorialVictory: Bool {
+        guard pathMode == .tutorial, let tutorialMission else { return false }
+        return victoryRegistered && tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue)
+    }
+
+    func finishTutorialStage() {
+        guard isGuidedTutorialStage, !isSurrendered, tutorialGoalReached else { return }
+        if pathMode == .tutorial {
+            guard recordTutorialVictory() else { return }
+        } else {
+            tutorialProgressManager.finishFiveLetterIntroduction()
+            isLevelPassed = true
+            victoryRegistered = true
+        }
+        showWinDialog = false
+        saveProgress()
+    }
+
+    private func recordTutorialVictory() -> Bool {
+        guard let tutorialMission else { return false }
+        tutorialProgressManager.finishLesson(tutorialMission)
+        guard tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue) else { return false }
+        isLevelPassed = true
+        victoryRegistered = true
+        if [5, 15, 25].contains(tutorialMission.rawValue) {
+            journeyProgressManager.unlockNext(after: tutorialMission.chapterLetterCount)
+        }
+        return true
+    }
+
+    func surrender() {
+        guard !isSurrendered else { return }
+        if pathMode == .tutorial {
+            if tutorialGoalReached { _ = recordTutorialVictory() }
+            showWinDialog = false
+        }
+        isSurrendered = true
+        saveProgress()
+    }
+
+    func confirmWinDialog() {
+        showWinDialog = false
+        isLevelPassed = true
+        saveProgress()
+    }
+
+    private func saveProgress() {
+        progressManager.saveProgress(letters: letters, foundWords: foundWords, validWords: validWords,
+                                     score: score, level: level, postWinMode: postWinMode,
+                                     isSurrendered: isSurrendered, isLevelPassed: isLevelPassed,
+                                     showWinDialog: showWinDialog, victoryRegistered: victoryRegistered,
+                                     gestureTraces: gestureTraces,
+                                     pathMode: pathMode == .free ? nil : pathMode,
+                                     chapterLetterCount: chapterLetterCount,
+                                     seedWord: seedWord, seedWordFound: seedWordFound,
+                                     tutorialMission: tutorialMission,
+                                     challengeBonusGranted: challengeBonusGranted,
+                                     tutorialGoalReached: tutorialGoalReached,
+                                     tutorialIndependentWordFound: tutorialIndependentWordFound)
+    }
+
+    func recordGestureTrace(_ trace: AtlasGestureTrace) {
+        guard foundWords.contains(trace.word), !gestureTraces.contains(where: { $0.word == trace.word }) else { return }
+        gestureTraces.append(trace)
+        saveProgress()
+    }
+
     func loadState(letters: [Character], validWords: [String], foundWords: Set<String>) {
         self.letters = letters
-        self.validWords = validWords
+        self.validWords = Self.sortedWords(validWords)
         self.foundWords = Array(foundWords)
     }
 
-    // 🔁 Сброс (используется при нажатии «🔄»)
-    func resetGame() {
-        print("🔄 Принудительный сброс — начинаем новую игру")
-
-        // 🧹 Чистим прогресс
-        progressManager.clearProgress()
-
-        // 🆕 Запускаем новую игру
-        startNewGame()
-    }
-
-    // ✅ Проверка введённого слова
     func validateWord() {
         let word = selectedLetters.map { String($0) }.joined()
         tryAddWord(word)
         clearSelection()
     }
-    
-    // ✅ Проверка условий прохождения уровня (в обычном режиме)
-    private func checkLevelCompletion() {
-        // ⚠️ Только в обычном режиме — иначе игнорируем
-        guard postWinMode == .normal else { return }
 
-        let foundSet = Set(foundWords)
+    private func checkLevelCompletion(tutorialGoalWasReached: Bool) {
+        if isGuidedTutorialStage {
+            if !tutorialGoalWasReached && tutorialGoalReached { showWinDialog = true }
+            return
+        }
+        guard !victoryRegistered, meetsCompletionCondition() else { return }
+        victoryRegistered = true
+        isLevelPassed = true
+        showWinDialog = true
 
-        let has5LetterWord = foundSet.contains(where: { $0.count >= 5 })
-        let has4LetterWord = foundSet.contains(where: { $0.count >= 4 })
-        let atLeast3WordsOfLength2OrMore = foundSet.filter { $0.count >= 2 }.count >= 5
-
-        if has5LetterWord && has4LetterWord && atLeast3WordsOfLength2OrMore {
-            isLevelPassed = true
-            showWinDialog = true
-            print("🎉 Уровень пройден по упрощённой логике!")
-
-            // 📊 Фиксируем победу в статистике
-            StatsManager.shared.registerGame(
-                level: String(level),
-                mode: PostWinMode.normal,
-                won: true
-            )
+        if pathMode == .journey, let chapterLetterCount {
+            statsManager.registerJourneyVictory(chapterCount: chapterLetterCount)
+            journeyProgressManager.unlockNext(after: chapterLetterCount)
+        } else {
+            statsManager.registerGame(level: String(level), mode: .normal, won: true)
         }
     }
 
-    // ➕ Попытка добавить слово
+    private func meetsCompletionCondition() -> Bool {
+        if pathMode == .journey, let chapterLetterCount {
+            return AtlasJourney.meetsWordGoal(count: chapterLetterCount, found: Set(foundWords))
+        }
+        let foundSet = Set(foundWords)
+        return foundSet.filter { $0.count >= 2 }.count >= 5 && foundSet.contains(where: { $0.count >= 5 })
+    }
+
     func tryAddWord(_ word: String) {
+        guard !isSurrendered, pathMode != .tutorial || !isLevelPassed else { return }
+        if pathMode == .tutorial, tutorialMission == .firstStars,
+           !foundWords.contains("сон"), word != "сон" {
+            // The first move is a demonstration. Do not let a shorter valid word
+            // advance the score, found-word list or the authored objective first.
+            result = "Сначала соберите СОН"
+            lastResultSymbol = "❌"
+            return
+        }
         if gameLogic.isValidWord(word), !foundWords.contains(word) {
+            let tutorialGoalWasReached = tutorialGoalReached
+            let demonstrationWasAlreadyFound = foundWords.contains("сон")
             foundWords.append(word)
+            if pathMode == .tutorial, tutorialMission == .firstStars,
+               demonstrationWasAlreadyFound, word != "сон" {
+                tutorialIndependentWordFound = true
+            }
+            let isNewSeedWord = seedWord != nil && word == seedWord && !seedWordFound
+            let earned = Self.stars(forLength: word.count)
+            score += earned
+            if pathMode == .tutorial, tutorialMission == .firstStars {
+                scoringFeedback = "+\(earned) ★ за «\(word)»"
+            }
+            result = "✅ \(word)"
+            lastResultSymbol = "✅"
+            statsManager.registerFound(word: word)
 
-            // 🔍 Обработка режима "Исследователь"
-            if postWinMode == .explorer {
-                result = "ℹ️ \(word) (без очков)"
-                lastResultSymbol = "✅"
-            } else {
-                // 🎯 Стандарт или вызов — начисляем очки
-                addScore(for: word.count)
-                result = "✅ \(word)"
-                lastResultSymbol = "✅"
-
-                // 🧠 Регистрируем угаданное слово в статистике
-                StatsManager.shared.registerFound(word: word)
+            if isNewSeedWord {
+                seedWordFound = true
+                score += 10
+                showSourceWordMessage("Исходное слово · +10 ★")
             }
 
-            // 💾 Сохраняем прогресс
-            progressManager.saveProgress(
-                letters: letters,
-                foundWords: foundWords,
-                validWords: validWords,
-                score: score,
-                level: level
-            )
-
-            // 🎯 Проверка условий прохождения уровня
-            checkLevelCompletion()
-
-            // 🏆 Полное прохождение уровня
-            if foundWords.count == gameLogic.getValidWords().count {
-                if postWinMode == .challenge {
-                    let bonus = foundWords.count * 5
-                    score += bonus
-                    result += " 🎁 +\(bonus) бонусных очков!"
-                }
-
-                if postWinMode != .explorer {
-                    showWinDialog = true
-                }
+            checkLevelCompletion(tutorialGoalWasReached: tutorialGoalWasReached)
+            if hasFoundAllValidWords {
+                if pathMode != .tutorial { awardFullSetBonusIfComplete() }
+                if !isGuidedTutorialStage || tutorialGoalReached { showWinDialog = true }
             }
-
+            saveProgress()
         } else {
-            // ❌ Неверное или повторное слово
             result = "❌"
             lastResultSymbol = "❌"
         }
 
-        // ⏳ Через 1.5 секунды убираем символ результата
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            self.lastResultSymbol = nil
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.lastResultSymbol = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.scoringFeedback = nil }
     }
 
-    // 📊 Подсчёт очков
-    private func addScore(for length: Int) {
-        let base: Int
+    private func awardFullSetBonusIfComplete() {
+        guard !challengeBonusGranted, !validWords.isEmpty,
+              Set(foundWords) == Set(validWords) else { return }
+        let bonus = Set(validWords).count * 5
+        score += bonus
+        challengeBonusGranted = true
+        result += " 🎁 +\(bonus) бонусных очков за полный набор!"
+        scoringFeedback = "+\(bonus) ★ за полный набор"
+    }
+
+    static func stars(forLength length: Int) -> Int {
         switch length {
-        case 2...3: base = 5
-        case 4: base = 10
-        case 5: base = 20
-        case 6: base = 30
-        default: base = 40 + (length - 6) * 10
+        case 2...3: 5
+        case 4: 10
+        case 5: 20
+        case 6: 30
+        case 7: 50
+        case let n where n > 7: 50 + (n - 7) * 10
+        default: 0
         }
-        score += base
     }
 
-    // 🔁 Обновление слов в списке
-    func updateWords() {
-        validWords = gameLogic.getValidWords().sorted { $0.count > $1.count }
+    var maximumStars: Int {
+        let admissibleWords = Set(validWords)
+        let base = admissibleWords.reduce(0) { $0 + Self.stars(forLength: $1.count) }
+        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
+        let fullSetBonus = pathMode != .tutorial && (challengeBonusGranted || remainingValidWordCount > 0)
+            ? admissibleWords.count * 5 : 0
+        return base + seedBonus + fullSetBonus
     }
 
-    // ➕ Добавление буквы
-    func addLetter(_ letter: Character) {
-        selectedLetters.append(letter)
+    var isGuidedTutorialStage: Bool { pathMode == .tutorial || pathMode == .guidedFive }
+
+    var tutorialMissionProgress: Int {
+        guard let mission = tutorialMission else { return 0 }
+        return Set(foundWords).intersection(mission.coreWords).count
     }
 
-    // 🧹 Очистка ввода
-    func clearSelection() {
-        selectedLetters.removeAll()
-        result = ""
-        lastAddedChar = nil
+    var tutorialCoreProgress: String? {
+        guard let mission = tutorialMission else { return nil }
+        let total = mission.coreWords.count
+        let found = tutorialMissionProgress
+        let percent = total == 0 ? 0 : found * 100 / total
+        return "Основные слова: \(found)/\(total) · \(percent)%"
     }
 
-    // ℹ️ Кол-во угаданных
-    func getFoundWordCount() -> Int {
-        return foundWords.count
+    var tutorialCoreMaximumStars: Int {
+        guard let mission = tutorialMission else { return 0 }
+        return mission.coreWords.reduce(0) { $0 + Self.stars(forLength: $1.count) }
     }
 
-    // ℹ️ Общее допустимых
-    func getTotalValidWordCount() -> Int {
-        return gameLogic.getValidWords().count
+    var tutorialCoreBonusSummary: String? {
+        guard tutorialMission != nil else { return nil }
+        return "Дополнительных слов: \(tutorialBonusWordsFound) · основные слова до \(tutorialCoreMaximumStars) ★"
     }
 
-    // 🧱 Слово в процессе составления
-    func getWord() -> String {
-        return selectedLetters.map { String($0) }.joined()
+    var tutorialBonusWordsFound: Int {
+        guard let mission = tutorialMission else { return 0 }
+        return Set(foundWords).subtracting(mission.coreWords).count
+    }
+
+    var tutorialObjectiveProgress: String? {
+        if pathMode == .guidedFive {
+            let longWordFound = foundWords.contains { $0.count >= AtlasFiveLetterIntroduction.requiredLongWordLength }
+            let longWordText = longWordFound ? "найдено" : "нужно одно от 3 букв"
+            return "До цели: \(min(score, AtlasFiveLetterIntroduction.requiredStars))/15 ★ · слово от 3 букв: \(longWordText)"
+        }
+        guard let mission = tutorialMission else { return nil }
+        if mission == .firstStars {
+            return "До цели: \(min(score, 10))/10 ★ · основные слова: \(tutorialMissionProgress)/2"
+        }
+        let count = mission.chapterLetterCount
+        let found = Set(foundWords)
+        let longWord = found.contains { $0.count >= count } ? "найдено" : "ещё нет"
+        let riddle = mission.riddleAnswer.map(found.contains) == true ? "решена" : "не решена"
+        return "Слова: \(min(found.count, count))/\(count) · слово от \(count) букв: \(longWord) · загадка \(riddle)"
+    }
+
+    var tutorialCampaignComplete: Bool { tutorialProgressManager.phase == .complete }
+
+    var tutorialGoalReached: Bool {
+        if pathMode == .guidedFive {
+            return score >= AtlasFiveLetterIntroduction.requiredStars
+                && foundWords.contains { $0.count >= AtlasFiveLetterIntroduction.requiredLongWordLength }
+        }
+        guard let mission = tutorialMission else { return false }
+        let found = Set(foundWords)
+        if mission == .firstStars {
+            return score >= 10 && tutorialIndependentWordFound && mission.coreWords.isSubset(of: found)
+        }
+        guard let answer = mission.riddleAnswer, found.contains(answer) else { return false }
+        return AtlasJourney.meetsWordGoal(count: mission.chapterLetterCount, found: found)
+    }
+
+    private func showSourceWordMessage(_ message: String) {
+        let messageID = UUID()
+        sourceWordMessageID = messageID
+        sourceWordMessage = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            guard let self, self.sourceWordMessageID == messageID else { return }
+            self.sourceWordMessage = nil
+        }
+    }
+
+    func updateWords() { validWords = Self.sortedWords(gameLogic.getValidWords()) }
+    func addLetter(_ letter: Character) { selectedLetters.append(letter) }
+    func clearSelection() { selectedLetters.removeAll(); result = ""; lastAddedChar = nil }
+    func getFoundWordCount() -> Int { foundWords.count }
+    func getTotalValidWordCount() -> Int { gameLogic.getValidWords().count }
+    func getWord() -> String { selectedLetters.map { String($0) }.joined() }
+
+    var chapterGoal: Int? { pathMode == .journey ? chapterLetterCount : nil }
+    var nextChapterLetterCount: Int? {
+        guard pathMode == .journey, let chapterLetterCount else { return nil }
+        return journeyProgressManager.nextOpenChapter(after: chapterLetterCount)
+    }
+    var chapterProgress: Int { Set(foundWords).filter { $0.count >= 2 }.count }
+    var hasChapterLongWord: Bool { Set(foundWords).contains { $0.count >= (chapterLetterCount ?? Int.max) } }
+    var chapterGoalDescription: String? {
+        guard let chapterGoal else { return nil }
+        return "Цель главы: найти не меньше \(chapterGoal) разных слов и хотя бы одно длиной от \(chapterGoal) букв"
+    }
+    var chapterGoalProgress: String? {
+        guard let chapterGoal else { return nil }
+        let longWordStatus = hasChapterLongWord ? "найдено" : "ещё нет"
+        return "Слова: \(min(chapterProgress, chapterGoal))/\(chapterGoal) · слово от \(chapterGoal) букв: \(longWordStatus)"
+    }
+
+    var remainingValidWordCount: Int {
+        Set(validWords).subtracting(Set(foundWords)).count
+    }
+    var hasFoundAllValidWords: Bool {
+        !validWords.isEmpty && remainingValidWordCount == 0
+    }
+
+    private static func sortedWords<S: Sequence>(_ words: S) -> [String] where S.Element == String {
+        words.sorted { $0.count == $1.count ? $0 < $1 : $0.count > $1.count }
     }
 }

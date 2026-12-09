@@ -1,113 +1,173 @@
-//
-//  StatsView.swift
-//  Word Star
-//
-//  Created by ChatGPT & Евгений Зотчик on 28.05.2025.
-//
-
 import SwiftUI
 
 struct StatsView: View {
-    @EnvironmentObject var stats: StatsManager
-    @Environment(\.dismiss) var dismiss
-    @EnvironmentObject var fontManager: FontManager
-    
+    @EnvironmentObject private var stats: StatsManager
     @State private var showFoundWords = false
-    
-    var goToScreen: ((Screen) -> Void)?
+
+    private var registeredFinds: Int {
+        stats.foundWords.values.reduce(0, +)
+    }
+
+    private var sortedLevels: [String] {
+        stats.gameStats.keys.sorted { lhs, rhs in
+            if let left = Int(lhs), let right = Int(rhs), left != right { return left < right }
+            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        }
+    }
+
     var body: some View {
-        ZStack {
-            BackgroundManager()
-                .ignoresSafeArea()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("📊 Статистика")
-                        .textStyle(size: 18)
-                        .bold()
-                        .padding(.top)
-
-                    totalWordsStats
-                    Divider()
-                    levelStats
-                }
-                .padding()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                summarySection
+                gamesSection
+                journeySection
             }
+            .padding(20)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
         }
-    }
-
-    private var totalWordsStats: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("🧠 Угаданные слова")
-                .textStyle(size: 18)
-                .bold()
-
-            if stats.foundWords.isEmpty {
-                Text("— Пока ничего не угадано")
-                    .textStyle(size: 18)
-            } else {
-                Text("• Всего уникальных слов: \(stats.foundWords.count)")
-                    .textStyle(size: 18)
-                let totalAttempts = stats.foundWords.values.reduce(0, +)
-                Text("• Всего попыток (включая повторы): \(totalAttempts)")
-                    .textStyle(size: 18)
-            }
-        }
-        .padding()
-        .background(
-            Image("parchment")
-                .resizable()
-                .scaledToFill()
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .onTapGesture {
-            if !stats.foundWords.isEmpty {
-                showFoundWords = true
-            }
-        }
+        .background(AtlasTheme.paper.ignoresSafeArea())
+        .toolbar(.visible, for: .navigationBar)
+        .navigationTitle("Прогресс")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .tint(AtlasTheme.ink)
         .sheet(isPresented: $showFoundWords) {
-            FoundWordsView()
-                .environmentObject(stats)
+            NavigationStack {
+                FoundWordsView(isPresentedModally: true)
+            }
+            .presentationDragIndicator(.visible)
         }
     }
 
-    private var levelStats: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("🎮 Игры по уровням")
-                .textStyle(size: 18)
-                .bold()
-            
-            if stats.gameStats.isEmpty {
-                Text("Пока нет завершённых игр.")
-                    .textStyle(size: 18)
+    private var summarySection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Слова")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+                metricCard(title: "Уникальных слов", value: stats.foundWords.count)
+                metricCard(title: "Зарегистрировано находок", value: registeredFinds)
+            }
+            Button { showFoundWords = true } label: {
+                Label("Открыть коллекцию слов", systemImage: "text.book.closed")
+                    .font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(AtlasTheme.ink)
+            .accessibilityLabel("Открыть коллекцию найденных слов")
+            .accessibilityHint("Показывает слова и определения из выбранных словарей")
+        }
+        .atlasPaperCard()
+    }
+
+    private var gamesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Игры по уровням")
+            if sortedLevels.isEmpty {
+                Text("Пока нет зарегистрированных побед.")
+                    .font(.body)
+                    .foregroundStyle(AtlasTheme.paperSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                ForEach(stats.gameStats.keys.sorted(), id: \.self) { level in
-                    VStack(alignment: .leading) {
-                        Text("📈 Уровень \(level)")
-                            .textStyle(size: 18)
-                        
-                        let modes = stats.gameStats[level]!
-                        ForEach(PostWinMode.allCases, id: \.self) { mode in
-                            if let data = modes[mode] {
-                                Text("  • \(mode.label): сыграно \(data.total), побед \(data.wins)")
-                                    .textStyle(size: 18)
-                            }
+                ForEach(sortedLevels, id: \.self) { level in
+                    levelCard(level)
+                }
+                Text("Текущая логика записывает победы обычного режима. Другие завершения и партии без победы в этой сводке не учитываются.")
+                    .font(.footnote)
+                    .foregroundStyle(AtlasTheme.paperSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .atlasPaperCard()
+    }
+
+    private var journeySection: some View {
+        let chapters = AtlasJourney.chapterCounts.filter { stats.journeyGameStats[$0] != nil }
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Путь созвездий")
+            if chapters.isEmpty {
+                Text("Пока нет зарегистрированных побед в главах.")
+                    .font(.body).foregroundStyle(AtlasTheme.paperSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(chapters, id: \.self) { count in
+                    if let record = stats.journeyGameStats[count] {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(AtlasJourney.chapterLabel(count))
+                                .font(.custom("CormorantGaramond-Regular", size: 24, relativeTo: .title3).weight(.semibold))
+                                .foregroundStyle(AtlasTheme.ink)
+                            Text("Побед: \(record.wins)")
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(AtlasTheme.paperSecondary)
                         }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(AtlasTheme.paper, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.ink.opacity(0.1), lineWidth: 0.7))
+                    }
+                }
+                Text("Победа учитывается один раз при выполнении цели в обычном режиме. Историческая статистика свободной игры хранится отдельно.")
+                    .font(.footnote).foregroundStyle(AtlasTheme.paperSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .atlasPaperCard()
+    }
+
+    private func levelCard(_ level: String) -> some View {
+        let modes = stats.gameStats[level] ?? [:]
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Уровень \(level)")
+                .font(.custom("CormorantGaramond-Regular", size: 24, relativeTo: .title3).weight(.semibold))
+                .foregroundStyle(AtlasTheme.ink)
+            ForEach(PostWinMode.allCases, id: \.self) { mode in
+                if let result = modes[mode] {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(mode.label)
+                            .font(.body)
+                            .foregroundStyle(AtlasTheme.ink)
+                        Spacer(minLength: 12)
+                        Text("Учтено игр: \(result.total) · побед: \(result.wins)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(AtlasTheme.paperSecondary)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
             }
         }
-        .padding()
-        .background(
-            Image("parchment")
-                .resizable()
-                .scaledToFill()
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AtlasTheme.paper, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.ink.opacity(0.1), lineWidth: 0.7))
+    }
+
+    private func metricCard(title: String, value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(value.formatted())
+                .font(.title2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(AtlasTheme.ink)
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(AtlasTheme.paperSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+        .padding(14)
+        .background(AtlasTheme.paper, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.ink.opacity(0.1), lineWidth: 0.7))
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.custom("CormorantGaramond-Regular", size: 28, relativeTo: .title2))
+            .foregroundStyle(AtlasTheme.ink)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-// 🔄 Расширяем enum, чтобы он стал и CaseIterable, и удобным для отображения
 extension PostWinMode {
     var label: String {
         switch self {

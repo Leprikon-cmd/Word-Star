@@ -1,114 +1,580 @@
-//
-//  GameProgressManager.swift
-//  Word Star
-//
-//  Created by ChatGPT on 27.05.2025
-//
-
 import Foundation
+import Combine
 
-/// 📦 Менеджер для сохранения, загрузки и восстановления прогресса игры.
-/// Использует UserDefaults — встроенное хранилище ключ-значение.
-/// Работает как Singleton — единая точка доступа.
-class GameProgressManager: ObservableObject {
-    
-    // 🔒 Общий экземпляр
+enum GamePathMode: String, Codable, Sendable {
+    case free
+    case journey
+    case tutorial
+    case freeThree
+    case guidedFive
+}
+
+enum TutorialFlowPhase: String, Codable {
+    case lessons
+    case fiveLetterIntro
+    case complete
+}
+
+enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
+    case firstStars = 1
+    case arch
+    case anagrams
+    case ditch
+    case freeFlight
+    case mission06
+    case mission07
+    case mission08
+    case mission09
+    case mission10
+    case mission11
+    case mission12
+    case mission13
+    case mission14
+    case mission15
+    case mission16
+    case mission17
+    case mission18
+    case mission19
+    case mission20
+    case mission21
+    case mission22
+    case mission23
+    case mission24
+    case mission25
+    case mission26
+    case mission27
+    case mission28
+    case mission29
+    case mission30
+    case mission31
+    case mission32
+    case mission33
+    case mission34
+    case mission35
+
+    var record: AtlasConstellationMissionRecord { AtlasConstellationMissionBank.record(rawValue) }
+    var chapterLetterCount: Int { record.letters.count }
+    var coreWords: Set<String> { record.coreWords }
+    var displayTitle: String { record.title }
+    var chapterIndex: Int { record.chapterIndex }
+
+    var letters: [Character] {
+        switch self {
+        default: record.letters
+        }
+    }
+
+    var riddleAnswer: String? { record.riddleAnswer }
+
+    var goalDescription: String {
+        if self == .firstStars { return "Найдите основные слова и наберите 10 звёзд." }
+        return "Загадка: \(record.clue) \(AtlasJourney.wordGoalDescription(chapterLetterCount))"
+    }
+
+    static func makeSet(for mission: AtlasTutorialMission, from words: Set<String>) -> LetterSet? {
+        // The board constrains the alphabet, not tile multiplicity: a player may
+        // leave a tile and return to it, matching the free-play generator's rule.
+        let symbols = Set(mission.letters)
+        let matching = Set(words.filter { word in
+            word.count >= 2 && Set(word).isSubset(of: symbols)
+        })
+        guard mission.coreWords.isSubset(of: matching) else { return nil }
+        var random = SystemRandomNumberGenerator()
+        return LetterSet(letters: mission.shuffledBoard(using: &random), words: matching, seedWord: nil)
+    }
+
+    func shuffledBoard<R: RandomNumberGenerator>(using random: inout R) -> [Character] {
+        let authoredAnswer = riddleAnswer ?? String(letters)
+        let preventReverse = letters.count >= 5
+
+        func allowed(_ tiles: [Character], excludeReverse: Bool) -> Bool {
+            !AtlasBoardGeometry.readsAnswerAroundBoard(authoredAnswer, letters: tiles,
+                                                       checksReverse: excludeReverse)
+        }
+
+        let shuffled = letters.shuffled(using: &random)
+        if allowed(shuffled, excludeReverse: preventReverse) { return shuffled }
+        for _ in 0..<32 {
+            let candidate = letters.shuffled(using: &random)
+            if allowed(candidate, excludeReverse: preventReverse) { return candidate }
+        }
+
+        // Ensure an unlucky series of draws cannot expose the answer. Campaign
+        // boards are short and all authored layouts have a valid permutation.
+        func firstAllowed(_ prefix: [Character], remaining: [Character], excludeReverse: Bool) -> [Character]? {
+            if remaining.isEmpty { return allowed(prefix, excludeReverse: excludeReverse) ? prefix : nil }
+            var used = Set<Character>()
+            for index in remaining.indices where used.insert(remaining[index]).inserted {
+                var tail = remaining
+                let tile = tail.remove(at: index)
+                if let result = firstAllowed(prefix + [tile], remaining: tail, excludeReverse: excludeReverse) {
+                    return result
+                }
+            }
+            return nil
+        }
+
+        return firstAllowed([], remaining: shuffled, excludeReverse: preventReverse)
+            ?? firstAllowed([], remaining: shuffled, excludeReverse: false)
+            ?? shuffled
+    }
+
+    static func readsAroundCircle(_ answer: String, from circle: [Character]) -> Bool {
+        AtlasBoardGeometry.readsAroundCircle(answer, from: circle)
+    }
+}
+
+struct AtlasConstellationMissionRecord: Sendable {
+    let id: Int
+    let letters: [Character]
+    let coreWords: Set<String>
+    let riddleAnswer: String?
+    let clue: String
+    let title: String
+    let chapterIndex: Int
+}
+
+enum AtlasConstellationMissionBank {
+    // IDs 1–5 preserve the original starter sequence. 6–35 are fixed positions;
+    // unused CSV candidates remain a reserve pool and never extend the campaign.
+    static let records: [AtlasConstellationMissionRecord] = [
+        row(1, "сон", ["сон", "нос"], "", "Первые слова", 1),
+        row(2, "арк", ["арка"], "Изогнутое перекрытие над проёмом.", "Загадка над проёмом", 1),
+        row(3, "кот", ["кот", "ток"], "Усатый домашний охотник, который мурлычет.", "Загадка об усатом охотнике", 1, answer: "кот"),
+        row(4, "ров", ["ров"], "Глубокая длинная канава, которую выкапывали вокруг крепости.", "Загадка у крепости", 1),
+        row(5, "дом", ["дом", "до"], "Здание, в котором живут люди.", "Загадка о жилище", 1, answer: "дом"),
+        row(6, "перец", ["перец"], "Острая приправа, которой приправляют пищу.", "Загадка 6", 2),
+        row(7, "озеро", ["озеро"], "Природный водоём, со всех сторон окружённый сушей.", "Загадка 7", 2),
+        row(8, "ветер", ["ветер"], "Движение воздуха, которое ощущается на улице.", "Загадка 8", 2),
+        row(9, "лампа", ["лампа"], "Прибор, который освещает комнату электричеством.", "Загадка 9", 2),
+        row(10, "чайка", ["чайка"], "Птица, которую часто можно увидеть у берега моря.", "Загадка 10", 2),
+        row(11, "сахар", ["сахар"], "Сладкий продукт, который часто добавляют в чай.", "Загадка 11", 2),
+        row(12, "чашка", ["чашка"], "Небольшой сосуд с ручкой для горячего напитка.", "Загадка 12", 2),
+        row(13, "кукла", ["кукла"], "Игрушка в виде человека, с которой играют дети.", "Загадка 13", 2),
+        row(14, "кошка", ["кошка"], "Домашнее животное, которое мурлычет и ловит мышей.", "Загадка 14", 2),
+        row(15, "шторм", ["шторм"], "Очень сильное волнение моря с резким ветром.", "Загадка 15", 2),
+        row(16, "деревня", ["деревня"], "Небольшое поселение за пределами большого города.", "Загадка 16", 3),
+        row(17, "воробей", ["воробей"], "Небольшая птица, которую часто можно встретить у домов.", "Загадка 17", 3),
+        row(18, "дельфин", ["дельфин"], "Морское млекопитающее, известное умом и прыжками над водой.", "Загадка 18", 3),
+        row(19, "бегемот", ["бегемот"], "Крупное африканское животное, которое много времени проводит в воде.", "Загадка 19", 3),
+        row(20, "бабочка", ["бабочка"], "Насекомое с яркими крыльями, которое появляется из гусеницы.", "Загадка 20", 3),
+        row(21, "молоток", ["молоток"], "Инструмент с рукояткой, которым забивают гвозди.", "Загадка 21", 3),
+        row(22, "тетрадь", ["тетрадь"], "Сшитые листы бумаги для записей и школьных заданий.", "Загадка 22", 3),
+        row(23, "соловей", ["соловей"], "Певчая птица, славящаяся красивой трелью.", "Загадка 23", 3),
+        row(24, "планета", ["планета"], "Небесное тело, которое движется вокруг звезды.", "Загадка 24", 3),
+        row(25, "паровоз", ["паровоз"], "Железнодорожная машина, которая тянула вагоны силой пара.", "Загадка 25", 3),
+        row(26, "мороженое", ["мороженое"], "Холодный сладкий десерт, который едят ложкой или облизывают.", "Загадка 26", 4),
+        row(27, "оранжерея", ["оранжерея"], "Стеклянное помещение, где выращивают теплолюбивые растения.", "Загадка 27", 4),
+        row(28, "удивление", ["удивление"], "Чувство, которое возникает при неожиданном событии.", "Загадка 28", 4),
+        row(29, "подсолнух", ["подсолнух"], "Высокое растение с жёлтыми лепестками и семенами.", "Загадка 29", 4),
+        row(30, "черепашка", ["черепашка"], "Небольшое пресмыкающееся, защищённое панцирем.", "Загадка 30", 4),
+        row(31, "небоскрёб", ["небоскрёб"], "Очень высокое здание с множеством этажей.", "Загадка 31", 4),
+        row(32, "фармацевт", ["фармацевт"], "Специалист, который готовит и отпускает лекарства в аптеке.", "Загадка 32", 4),
+        row(33, "заморозка", ["заморозка"], "Способ надолго сохранить продукты с помощью очень низкой температуры.", "Загадка 33", 4),
+        row(34, "перепёлка", ["перепёлка"], "Небольшая птица, которую разводят ради яиц.", "Загадка 34", 4),
+        row(35, "окружение", ["окружение"], "Люди и обстоятельства, которые находятся рядом с человеком.", "Загадка 35", 4)
+    ]
+
+    static func record(_ id: Int) -> AtlasConstellationMissionRecord {
+        records.first(where: { $0.id == id }) ?? records[0]
+    }
+
+    private static func row(_ id: Int, _ letters: String, _ core: Set<String>, _ clue: String,
+                            _ title: String, _ chapter: Int, answer: String? = nil) -> AtlasConstellationMissionRecord {
+        AtlasConstellationMissionRecord(id: id, letters: Array(letters), coreWords: core,
+                                        riddleAnswer: id == 1 ? nil : (answer ?? core.first),
+                                        clue: clue, title: title, chapterIndex: chapter)
+    }
+}
+
+enum AtlasJourneySelectionRule: String, Codable, Sendable {
+    case dictionaryWordsFromTiles
+}
+
+struct AtlasJourneyChapter: Sendable {
+    let letterCount: Int
+    let selectionRule: AtlasJourneySelectionRule
+    let riddleTheme: String
+}
+
+enum AtlasFiveLetterIntroduction {
+    static let letters = Array("хобот")
+    static let authoredWords: Set<String> = ["об", "от", "то", "бо", "бот", "тот", "хобот"]
+    static let requiredStars = 15
+    static let requiredLongWordLength = 3
+
+    static func makeSet(from words: Set<String>) -> LetterSet {
+        let symbols = Set(letters)
+        let matchingWords = Set(words.filter { word in
+            word.count >= 2 && Set(word).isSubset(of: symbols)
+        })
+        return LetterSet(letters: letters,
+                         words: matchingWords.union(authoredWords),
+                         seedWord: "хобот")
+    }
+}
+
+enum AtlasJourney {
+    static let chapterCounts = [3, 5, 7, 9]
+    static let chapters: [AtlasJourneyChapter] = [
+        AtlasJourneyChapter(letterCount: 3, selectionRule: .dictionaryWordsFromTiles,
+                            riddleTheme: "Вводное созвездие"),
+        AtlasJourneyChapter(letterCount: 5, selectionRule: .dictionaryWordsFromTiles,
+                            riddleTheme: "Слова из проверенного словаря"),
+        AtlasJourneyChapter(letterCount: 7, selectionRule: .dictionaryWordsFromTiles,
+                            riddleTheme: "Слова из проверенного словаря"),
+        AtlasJourneyChapter(letterCount: 9, selectionRule: .dictionaryWordsFromTiles,
+                            riddleTheme: "Слова из проверенного словаря")
+    ]
+
+    static func letterCountLabel(_ count: Int) -> String {
+        count == 3 ? "3 буквы" : "\(count) букв"
+    }
+
+    static func chapterTitle(_ count: Int) -> String {
+        switch count {
+        case 3: return "Первые звёзды"
+        case 5: return "Малый атлас"
+        case 7: return "Большое небо"
+        case 9: return "Дальний свет"
+        default: return "Глава на \(letterCountLabel(count))"
+        }
+    }
+
+    static func wordGoalDescription(_ count: Int) -> String {
+        let words = count == 3 ? "3 разных слова" : "\(count) разных слов"
+        return "Нужно \(words) и хотя бы одно длиной от \(count) букв."
+    }
+
+    static func meetsWordGoal(count: Int, found: Set<String>) -> Bool {
+        found.lazy.filter { $0.count >= 2 }.count >= count && found.contains { $0.count >= count }
+    }
+
+    static func chapterLabel(_ count: Int) -> String {
+        "\(chapterTitle(count)) · \(letterCountLabel(count))"
+    }
+}
+
+struct GameSnapshot: Codable {
+    private let letterStrings: [String]
+    var letters: [Character] { letterStrings.compactMap(\.first) }
+
+    func matchesTutorialBoard(_ mission: AtlasTutorialMission) -> Bool {
+        tutorialMission == mission && letters.sorted() == mission.letters.sorted()
+    }
+
+    let foundWords: [String]
+    let validWords: [String]
+    let score: Int
+    let level: Int
+    let postWinMode: PostWinMode
+    let isSurrendered: Bool
+    let isLevelPassed: Bool
+    let showWinDialog: Bool
+    let victoryRegistered: Bool
+    let isLegacy: Bool
+    let gestureTraces: [AtlasGestureTrace]?
+    let pathMode: GamePathMode?
+    let chapterLetterCount: Int?
+    let seedWord: String?
+    let seedWordFound: Bool?
+    let tutorialMission: AtlasTutorialMission?
+    let challengeBonusGranted: Bool?
+    let tutorialGoalReached: Bool?
+    let tutorialIndependentWordFound: Bool?
+
+    init(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
+         postWinMode: PostWinMode = .normal, isSurrendered: Bool = false,
+         isLevelPassed: Bool = false, showWinDialog: Bool = false,
+         victoryRegistered: Bool = false, isLegacy: Bool = false,
+         gestureTraces: [AtlasGestureTrace]? = nil, pathMode: GamePathMode? = nil,
+         chapterLetterCount: Int? = nil, seedWord: String? = nil,
+         seedWordFound: Bool? = nil, tutorialMission: AtlasTutorialMission? = nil,
+         challengeBonusGranted: Bool? = nil, tutorialGoalReached: Bool? = nil,
+         tutorialIndependentWordFound: Bool? = nil) {
+        self.letterStrings = letters.map(String.init)
+        self.foundWords = foundWords
+        self.validWords = validWords
+        self.score = score
+        self.level = level
+        self.postWinMode = postWinMode
+        self.isSurrendered = isSurrendered
+        self.isLevelPassed = isLevelPassed
+        self.showWinDialog = showWinDialog
+        self.victoryRegistered = victoryRegistered
+        self.isLegacy = isLegacy
+        self.gestureTraces = gestureTraces
+        self.pathMode = pathMode
+        self.chapterLetterCount = chapterLetterCount
+        self.seedWord = seedWord
+        self.seedWordFound = seedWordFound
+        self.tutorialMission = tutorialMission
+        self.challengeBonusGranted = challengeBonusGranted
+        self.tutorialGoalReached = tutorialGoalReached
+        self.tutorialIndependentWordFound = tutorialIndependentWordFound
+    }
+
+    var hasTutorialIndependentWordAfterSON: Bool {
+        if let tutorialIndependentWordFound { return tutorialIndependentWordFound }
+        guard let demonstrationIndex = foundWords.firstIndex(of: "сон") else { return false }
+        return foundWords.dropFirst(demonstrationIndex + 1).contains { $0 != "сон" }
+    }
+
+    func correctingLetters(_ letters: [Character]) -> GameSnapshot {
+        GameSnapshot(letters: letters, foundWords: foundWords, validWords: validWords,
+                     score: score, level: level, postWinMode: postWinMode,
+                     isSurrendered: isSurrendered, isLevelPassed: isLevelPassed,
+                     showWinDialog: showWinDialog, victoryRegistered: victoryRegistered,
+                     gestureTraces: gestureTraces, pathMode: pathMode,
+                     chapterLetterCount: chapterLetterCount, seedWord: seedWord,
+                     seedWordFound: seedWordFound, tutorialMission: tutorialMission,
+                     challengeBonusGranted: challengeBonusGranted,
+                     tutorialGoalReached: tutorialGoalReached,
+                     tutorialIndependentWordFound: tutorialIndependentWordFound)
+    }
+}
+
+final class GameProgressManager: ObservableObject {
     static let shared = GameProgressManager()
+    private let defaults: UserDefaults
+    private let snapshotKey = "progress_snapshot_v1"
+    private let tutorialSnapshotKey = "tutorial_progress_snapshot_v1"
+    private let freeThreeSnapshotKey = "free_three_progress_snapshot_v1"
+    private let guidedFiveSnapshotKey = "guided_five_progress_snapshot_v1"
+    private let legacyKeys = ["progress_letters", "progress_foundWords", "progress_validWords", "progress_score", "progress_level"]
 
-    // 🗝️ Ключи для хранения данных
-    private let lettersKey = "progress_letters"
-    private let validWordsKey = "progress_validWords"
-    private let foundWordsKey = "progress_foundWords"
-    private let scoreKey = "progress_score"
-    private let levelKey = "progress_level"
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    // ❌ Запрещаем создание экземпляров извне
-    private init() {}
-
-    // MARK: - 💾 Сохранение прогресса
-
-    /// Сохраняем состояние игры: буквы, найденные слова, валидные слова, очки и уровень
-    func saveProgress(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int) {
-        // UserDefaults не умеет сохранять [Character], конвертируем в [String]
-        let letterStrings = letters.map { String($0) }
-
-        UserDefaults.standard.set(letterStrings, forKey: lettersKey)
-        UserDefaults.standard.set(validWords, forKey: validWordsKey)
-        UserDefaults.standard.set(foundWords, forKey: foundWordsKey)
-        UserDefaults.standard.set(score, forKey: scoreKey)
-        UserDefaults.standard.set(level, forKey: levelKey)
-
-        print("✅ Прогресс сохранён: букв \(letters.count), найдено слов \(foundWords.count), очки \(score), уровень \(level)")
+    func saveProgress(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
+                      postWinMode: PostWinMode = .normal, isSurrendered: Bool = false,
+                      isLevelPassed: Bool = false, showWinDialog: Bool = false, victoryRegistered: Bool = false,
+                      gestureTraces: [AtlasGestureTrace] = [], pathMode: GamePathMode? = nil,
+                      chapterLetterCount: Int? = nil, seedWord: String? = nil,
+                      seedWordFound: Bool? = nil, tutorialMission: AtlasTutorialMission? = nil,
+                      challengeBonusGranted: Bool? = nil, tutorialGoalReached: Bool? = nil,
+                      tutorialIndependentWordFound: Bool? = nil) {
+        let snapshot = GameSnapshot(letters: letters, foundWords: foundWords, validWords: validWords,
+                                    score: score, level: level, postWinMode: postWinMode,
+                                    isSurrendered: isSurrendered, isLevelPassed: isLevelPassed,
+                                    showWinDialog: showWinDialog, victoryRegistered: victoryRegistered,
+                                    gestureTraces: gestureTraces, pathMode: pathMode,
+                                    chapterLetterCount: chapterLetterCount,
+                                    seedWord: seedWord, seedWordFound: seedWordFound,
+                                    tutorialMission: tutorialMission,
+                                    challengeBonusGranted: challengeBonusGranted,
+                                    tutorialGoalReached: tutorialGoalReached,
+                                    tutorialIndependentWordFound: tutorialIndependentWordFound)
+        store(snapshot)
     }
 
-    // MARK: - 📤 Загрузка прогресса
+    func saveCorrectedLayout(from snapshot: GameSnapshot, letters: [Character]) {
+        store(snapshot.correctingLetters(letters))
+    }
 
-    /// Загружаем сохранённое состояние. Если ничего нет — возвращаем nil
-    func loadProgress() -> (letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int)? {
-        // ⚠️ Проверяем, что все ключевые данные есть
-        guard let letterStrings = UserDefaults.standard.stringArray(forKey: lettersKey),
-              let foundWords = UserDefaults.standard.stringArray(forKey: foundWordsKey),
-              let validWords = UserDefaults.standard.stringArray(forKey: validWordsKey) else {
-            print("⚠️ Нет сохранённого прогресса")
-            return nil
+    private func store(_ snapshot: GameSnapshot) {
+        let key = snapshotKey(for: snapshot.pathMode)
+        do { defaults.set(try JSONEncoder().encode(snapshot), forKey: key) }
+        catch { print("Ошибка сохранения прогресса: \(error)") }
+    }
+
+    func loadProgress(pathMode: GamePathMode? = nil) -> GameSnapshot? {
+        let key = snapshotKey(for: pathMode)
+        if let data = defaults.data(forKey: key) {
+            do { return try JSONDecoder().decode(GameSnapshot.self, from: data) }
+            catch { print("Ошибка чтения прогресса: \(error)"); return nil }
         }
-
-        // 🔤 Преобразуем [String] в [Character]
-        let letters = letterStrings.compactMap { $0.first }
-
-        let score = UserDefaults.standard.integer(forKey: scoreKey)
-        let level = UserDefaults.standard.integer(forKey: levelKey)
-
-        print("📦 Прогресс загружен: букв \(letters.count), найдено слов \(foundWords.count), очки \(score), уровень \(level)")
-
-        return (letters, foundWords, validWords, score, level)
+        guard pathMode == nil else { return nil }
+        guard let letters = defaults.stringArray(forKey: "progress_letters"),
+              let found = defaults.stringArray(forKey: "progress_foundWords"),
+              let valid = defaults.stringArray(forKey: "progress_validWords") else { return nil }
+        return GameSnapshot(letters: letters.compactMap(\.first), foundWords: found, validWords: valid,
+                            score: defaults.integer(forKey: "progress_score"),
+                            level: defaults.integer(forKey: "progress_level"), isLegacy: true)
     }
 
-    // MARK: - 🧼 Очистка прогресса
+    func archiveTutorialPartyBeforeReplacing() {
+        let archiveKey = "tutorial_legacy_party_archive_v1"
+        guard let data = defaults.data(forKey: tutorialSnapshotKey) else { return }
+        guard let firstArchive = defaults.data(forKey: archiveKey) else {
+            defaults.set(data, forKey: archiveKey)
+            return
+        }
+        guard firstArchive != data else { return }
+        let additionalKey = "tutorial_additional_party_archives_v1"
+        var additional = defaults.array(forKey: additionalKey) as? [Data] ?? []
+        guard !additional.contains(data) else { return }
+        additional.append(data)
+        defaults.set(additional, forKey: additionalKey)
+    }
 
-    /// Удаляем всё сохранённое состояние игры
     func clearProgress() {
-        UserDefaults.standard.removeObject(forKey: lettersKey)
-        UserDefaults.standard.removeObject(forKey: foundWordsKey)
-        UserDefaults.standard.removeObject(forKey: validWordsKey)
-        UserDefaults.standard.removeObject(forKey: scoreKey)
-        UserDefaults.standard.removeObject(forKey: levelKey)
-
-        print("🗑️ Прогресс сброшен")
+        for key in legacyKeys + [snapshotKey, tutorialSnapshotKey, freeThreeSnapshotKey, guidedFiveSnapshotKey] { defaults.removeObject(forKey: key) }
     }
 
-    // MARK: - 🧠 Восстановление логики и ViewModel из сохранённого прогресса
-
-    /// Полностью восстанавливает GameLogic и GameViewModel из сохранённого состояния
-    func restoreGame(dictionary: DictionaryManager, generator: LetterSetGenerator) -> (GameLogic, GameViewModel)? {
-        guard let saved = loadProgress() else {
-            return nil
+    private func snapshotKey(for pathMode: GamePathMode?) -> String {
+        switch pathMode {
+        case .some(.tutorial): tutorialSnapshotKey
+        case .some(.freeThree): freeThreeSnapshotKey
+        case .some(.guidedFive): guidedFiveSnapshotKey
+        default: snapshotKey
         }
+    }
 
-        // ⚙️ Восстанавливаем игровую логику
+    func restoreGame(dictionary: DictionaryManager, generator: LetterSetGenerator) -> (GameLogic, GameViewModel)? {
+        guard loadProgress() != nil else { return nil }
         let logic = GameLogic()
-        logic.loadState(
-            letters: saved.letters,
-            validWords: saved.validWords,
-            foundWords: Set(saved.foundWords)
-        )
+        let vm = GameViewModel(dictionaryManager: dictionary, generator: generator, gameLogic: logic, progressManager: self)
+        return (logic, vm)
+    }
+}
 
-        // 🧠 Создаём ViewModel и подгружаем туда прогресс
-        let viewModel = GameViewModel(
-            dictionaryManager: dictionary,
-            generator: generator,
-            gameLogic: logic,
-            forceNewGame: false
-        )
-        viewModel.loadState(
-            letters: saved.letters,
-            validWords: saved.validWords,
-            foundWords: Set(saved.foundWords)
-        )
-        viewModel.score = saved.score
-        viewModel.level = saved.level
-        viewModel.updateWords()
+final class JourneyProgressManager: ObservableObject {
+    static let shared = JourneyProgressManager()
+    private let defaults: UserDefaults
+    private let key = "journey_open_chapters_v1"
 
-        return (logic, viewModel)
+    @Published private(set) var openChapters: Set<Int>
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let stored = defaults.array(forKey: key) as? [Int], stored.contains(3) {
+            var contiguous: Set<Int> = [3]
+            for index in 1..<AtlasJourney.chapterCounts.count {
+                let count = AtlasJourney.chapterCounts[index]
+                let previous = AtlasJourney.chapterCounts[index - 1]
+                guard contiguous.contains(previous), stored.contains(count) else { break }
+                contiguous.insert(count)
+            }
+            self.openChapters = contiguous
+        } else {
+            self.openChapters = [3]
+        }
+    }
+
+    func unlockNext(after chapterCount: Int) {
+        guard let index = AtlasJourney.chapterCounts.firstIndex(of: chapterCount),
+              index + 1 < AtlasJourney.chapterCounts.count,
+              openChapters.contains(chapterCount) else { return }
+        let next = AtlasJourney.chapterCounts[index + 1]
+        guard openChapters.insert(next).inserted else { return }
+        defaults.set(openChapters.sorted(), forKey: key)
+    }
+
+    func nextOpenChapter(after chapterCount: Int) -> Int? {
+        guard let index = AtlasJourney.chapterCounts.firstIndex(of: chapterCount),
+              index + 1 < AtlasJourney.chapterCounts.count else { return nil }
+        let next = AtlasJourney.chapterCounts[index + 1]
+        return openChapters.contains(next) ? next : nil
+    }
+}
+
+final class TutorialProgressManager: ObservableObject {
+    static let shared = TutorialProgressManager()
+    private let defaults: UserDefaults
+    private let key = "tutorial_constellation_missions_v3_v1"
+    private let previousKey = "tutorial_constellation_missions_v2_v1"
+    private let legacyKey = "tutorial_completed_missions_v1"
+    private let phaseKey = "tutorial_flow_phase_v1"
+    private let startedKey = "tutorial_flow_started_v1"
+    private let firstLaunchCheckedKey = "tutorial_first_launch_checked_v1"
+    private let autoStartPendingKey = "tutorial_auto_start_pending_v1"
+
+    @Published private(set) var completedMissions: Set<Int>
+    @Published private(set) var phase: TutorialFlowPhase
+    @Published private(set) var hasStarted = false
+
+    init(defaults: UserDefaults = .standard, enablesFirstLaunchAutoStart: Bool = true) {
+        self.defaults = defaults
+        var storedMissions = Set(defaults.array(forKey: key) as? [Int] ?? [])
+        if defaults.object(forKey: key) == nil {
+            // Preserve credit for starter stages whose authored objectives still match.
+            let prototype = Set(defaults.array(forKey: previousKey) as? [Int] ?? [])
+            let legacy = Set(defaults.array(forKey: legacyKey) as? [Int] ?? [])
+            // v2 briefly assigned different answers to slots 2 and 3. The
+            // original v1 five-stage sequence is restored unchanged.
+            storedMissions.formUnion(prototype.intersection([1, 4, 5]))
+            storedMissions.formUnion(legacy.intersection([1, 2, 3, 4, 5]))
+            if !storedMissions.isEmpty { defaults.set(storedMissions.sorted(), forKey: key) }
+        }
+        completedMissions = storedMissions
+        if let storedPhase = defaults.string(forKey: phaseKey).flatMap(TutorialFlowPhase.init(rawValue:)) {
+            phase = storedPhase == .complete && !AtlasTutorialMission.allCases.allSatisfy({ storedMissions.contains($0.rawValue) })
+                ? .lessons : storedPhase
+        } else {
+            phase = AtlasTutorialMission.allCases.allSatisfy { storedMissions.contains($0.rawValue) }
+                ? .complete : .lessons
+        }
+        let hasSavedTutorialParty = defaults.data(forKey: "tutorial_progress_snapshot_v1") != nil
+        hasStarted = defaults.object(forKey: startedKey) as? Bool
+            ?? (!storedMissions.isEmpty || hasSavedTutorialParty)
+
+        if defaults.object(forKey: firstLaunchCheckedKey) == nil {
+            let hasExistingPlayerData = ["progress_snapshot_v1", "tutorial_progress_snapshot_v1",
+                                         "free_three_progress_snapshot_v1", "foundWords", "gameStats",
+                                         "journey_open_chapters_v1", "progress_letters", "progress_foundWords",
+                                         key, phaseKey, startedKey]
+                .contains { defaults.object(forKey: $0) != nil }
+            defaults.set(true, forKey: firstLaunchCheckedKey)
+            defaults.set(enablesFirstLaunchAutoStart && !hasExistingPlayerData,
+                         forKey: autoStartPendingKey)
+        }
+    }
+
+    var openMission: AtlasTutorialMission? {
+        AtlasTutorialMission.allCases.first { !completedMissions.contains($0.rawValue) }
+    }
+
+    var isFreeFlightUnlocked: Bool {
+        phase == .complete
+            || Set(1...5).isSubset(of: Set(defaults.array(forKey: legacyKey) as? [Int] ?? []))
+            || defaults.data(forKey: "free_three_progress_snapshot_v1") != nil
+    }
+
+    var shouldContinueTraining: Bool { hasStarted && phase != .complete }
+
+    var hasPendingAutomaticStart: Bool { defaults.bool(forKey: autoStartPendingKey) }
+
+    @discardableResult
+    func consumeAutomaticStart() -> Bool {
+        guard hasPendingAutomaticStart else { return false }
+        defaults.set(false, forKey: autoStartPendingKey)
+        beginTraining()
+        return true
+    }
+
+    func beginTraining() {
+        hasStarted = true
+        defaults.set(true, forKey: startedKey)
+    }
+
+    func skipTraining() {
+        hasStarted = false
+        defaults.set(false, forKey: startedKey)
+    }
+
+    func finishLesson(_ mission: AtlasTutorialMission) {
+        guard phase != .complete else { return }
+        complete(mission)
+        if phase == .complete {
+            hasStarted = false
+            defaults.set(false, forKey: startedKey)
+        }
+    }
+
+    func finishFiveLetterIntroduction() {
+        guard phase == .fiveLetterIntro else { return }
+        phase = .lessons
+        defaults.set(phase.rawValue, forKey: phaseKey)
+        hasStarted = true
+        defaults.set(true, forKey: startedKey)
+    }
+
+    func complete(_ mission: AtlasTutorialMission) {
+        guard openMission == mission, completedMissions.insert(mission.rawValue).inserted else { return }
+        defaults.set(completedMissions.sorted(), forKey: key)
+        if AtlasTutorialMission.allCases.allSatisfy({ completedMissions.contains($0.rawValue) }) {
+            phase = .complete
+            defaults.set(phase.rawValue, forKey: phaseKey)
+        }
     }
 }

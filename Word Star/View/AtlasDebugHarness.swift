@@ -1,0 +1,243 @@
+#if DEBUG
+import SwiftUI
+
+/// Launch-only harness. Every mutable manager shares one per-launch isolated suite.
+struct AtlasDebugHarness: View {
+    private let defaults: UserDefaults
+    private let suite: String
+    private let progress: GameProgressManager
+    private let settings: SettingsManager
+    private let stats: StatsManager
+    private let journey: JourneyProgressManager
+    private let tutorial: TutorialProgressManager
+    private let initialPath: [Screen]
+    private let showProgressTab: Bool
+    private let largeText: Bool
+
+    init(arguments: [String]) {
+        func value(_ key: String) -> String? {
+            guard let index = arguments.firstIndex(of: key), arguments.indices.contains(index + 1) else { return nil }
+            return arguments[index + 1]
+        }
+
+        let suite = "WordStar.AtlasUITest.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let settings = SettingsManager(defaults: defaults)
+        let progress = GameProgressManager(defaults: defaults)
+        let stats = StatsManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let tutorial = TutorialProgressManager(defaults: defaults,
+                                               enablesFirstLaunchAutoStart: arguments.contains("--atlas-first-launch"))
+        let count = min(9, max(3, Int(value("--atlas-count") ?? "5") ?? 5))
+        let state = value("--atlas-state") ?? "playing"
+        let journeyFixtureStates: Set<String> = ["journey-ready", "journey-birth", "journey-full", "journey-partial", "journey-surrendered"]
+        let isJourney = arguments.contains("--atlas-journey") || journeyFixtureStates.contains(state)
+        let letters: [Character]
+        let words: [String]
+        if state == "ui-five-traces" {
+            letters = Array("сосна")
+            words = ["сон", "нос", "сосна", "сос", "насос"]
+        } else if state == "layout-answer" {
+            let answer = count == 9 ? "мороженое" : "деревня"
+            letters = Array(answer)
+            words = [answer]
+        } else if state == "progress" {
+            letters = Array("дубок")
+            words = ["дуб", "до", "бок", "дубок"]
+        } else if state == "repeat" || state == "constellation" {
+            letters = Array("дуб")
+            // The constellation screenshot fixture is a board in progress.
+            // A fully found frozen set correctly opens the terminal screen.
+            words = ["дуб", "осина", "клён", "кедр", "берёза"]
+        } else if state == "seed-bonus" {
+            letters = Array("ко")
+            words = ["ко", "ок"]
+        } else if state == "journey-birth" {
+            letters = Array("кот")
+            words = ["ко", "ок", "то", "от"]
+        } else if state == "journey-ready" || state == "journey-full" || state == "journey-partial" || state == "journey-surrendered" {
+            letters = Array("кот")
+            words = ["кот", "ток", "ок", "то"]
+        } else if state == "tutorial-campaign-complete" || state == "free-three-won" {
+            letters = Array("дом")
+            words = ["дом", "до"]
+        } else if state == "tutorial-first-goal" || state == "tutorial-first-move" {
+            letters = Array("сон")
+            words = state == "tutorial-first-move"
+                ? ["со", "сон", "нос", "он"]
+                : AtlasTutorialMission.firstStars.coreWords.union(["он"]).sorted()
+        } else if state == "guided-five-goal" || state == "guided-five-full" {
+            letters = AtlasFiveLetterIntroduction.letters
+            words = AtlasFiveLetterIntroduction.authoredWords.sorted()
+        } else {
+            letters = count == 5 ? Array("карта") : Array("абвгдежзи").prefix(count).map { $0 }
+            words = ["берёза", "сирень", "тополь", "осина", "клён", "кедр", "дуб"]
+        }
+        let foundWords: [String]
+        switch state {
+        case "ui-five-traces": foundWords = ["сон", "нос", "сосна"]
+        case "progress", "repeat": foundWords = ["дуб"]
+        case "journey-ready": foundWords = ["ок", "то"]
+        case "journey-birth": foundWords = ["от"]
+        case "journey-full": foundWords = ["кот", "ток", "ок", "то"]
+        case "journey-partial": foundWords = ["кот", "ток", "ок"]
+        case "journey-surrendered": foundWords = ["кот"]
+        case "tutorial-campaign-complete", "free-three-won":
+            foundWords = ["дом", "до"]
+        case "tutorial-first-goal": foundWords = ["сон", "нос"]
+        case "tutorial-first-move": foundWords = []
+        case "guided-five-goal": foundWords = ["об", "бот", "тот"]
+        case "guided-five-full": foundWords = AtlasFiveLetterIntroduction.authoredWords.sorted()
+        case "constellation": foundWords = ["дуб", "осина", "клён", "кедр"]
+        default: foundWords = []
+        }
+        let traceWords = state == "ui-five-traces" ? foundWords : state == "repeat" ? ["дуб"] :
+            ((state == "constellation" || state == "journey-birth") ? foundWords : [])
+        let traces = traceWords.enumerated().map { index, word in
+            let traceIndices: [Int]
+            if state == "ui-five-traces" {
+                switch word {
+                case "сон": traceIndices = [0, 1, 3]
+                case "нос": traceIndices = [3, 1, 0]
+                case "сосна": traceIndices = [0, 1, 2, 3, 4]
+                default: traceIndices = [0, 1, 0, 2, 4]
+                }
+            } else {
+                traceIndices = Array(0..<max(2, word.count))
+            }
+            let traceSize = CGSize(width: 1000, height: 1000)
+            let geometry = AtlasBoardGeometry(size: traceSize, count: 5)
+            let positions = geometry.points.map { AtlasTracePoint(normalized: $0, in: traceSize) }
+            let pathPoints = traceIndices.compactMap { positions.indices.contains($0) ? positions[$0] : nil }
+            return AtlasGestureTrace(word: word,
+                                     visitedIndices: traceIndices,
+                                     letterPositions: positions,
+                                     pathPoints: pathPoints)
+        }
+        let fixtureSeedWord: String?
+        if state == "layout-answer" {
+            fixtureSeedWord = String(letters)
+        } else if state == "seed-bonus" {
+            fixtureSeedWord = "ко"
+        } else if state == "ui-five-traces" {
+            fixtureSeedWord = "сосна"
+        } else if state == "guided-five-goal" || state == "guided-five-full" {
+            fixtureSeedWord = "хобот"
+        } else {
+            fixtureSeedWord = nil
+        }
+        if !arguments.contains("--atlas-no-save") {
+            progress.saveProgress(letters: letters, foundWords: foundWords, validWords: words,
+                                  score: state == "tutorial-first-goal" ? 10
+                                    : (state == "guided-five-goal" ? 15
+                                    : (state == "guided-five-full" ? 95
+                                    : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0)))), level: 1,
+                                  postWinMode: state == "challenge" ? .challenge : .normal,
+                                  isSurrendered: state == "surrendered" || state == "journey-surrendered",
+                                  isLevelPassed: state == "modes" || state == "journey-full" || state == "journey-partial",
+                                  showWinDialog: state == "victory"
+                                    || state == "tutorial-campaign-complete" || state == "free-three-won"
+                                    || state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full", gestureTraces: traces,
+                                  pathMode: state == "tutorial-campaign-complete"
+                                    || state == "tutorial-first-goal"
+                                    ? .tutorial : (state == "guided-five-goal" || state == "guided-five-full"
+                                    ? .guidedFive : (state == "free-three-won" ? .freeThree : (isJourney ? .journey : nil))),
+                                  chapterLetterCount: isJourney ? count : nil,
+                                  seedWord: fixtureSeedWord,
+                                  seedWordFound: state == "ui-five-traces",
+                                  tutorialMission: state == "tutorial-campaign-complete" ? .freeFlight
+                                    : ((state == "tutorial-first-goal" || state == "tutorial-first-move") ? .firstStars : nil),
+                                  challengeBonusGranted: state == "guided-five-full",
+                                  tutorialGoalReached: state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full",
+                                  tutorialIndependentWordFound: state == "tutorial-first-goal")
+        }
+
+        let selectedCampaignMission = value("--atlas-campaign-mission").flatMap(Int.init)
+            .flatMap(AtlasTutorialMission.init(rawValue:))
+        if let selectedCampaignMission {
+            AtlasTutorialMission.allCases.prefix(while: { $0 != selectedCampaignMission })
+                .forEach { tutorial.complete($0) }
+        }
+        if state == "tutorial-campaign-complete" || state == "free-three-won"
+            || state == "guided-five-goal" || state == "guided-five-full" {
+            AtlasTutorialMission.allCases.forEach { tutorial.complete($0) }
+        }
+        if state == "tutorial-first-goal" || state == "tutorial-first-move"
+            || state == "guided-five-goal" || state == "guided-five-full" {
+            tutorial.beginTraining()
+        }
+
+        if arguments.contains("--atlas-seed-found-word") {
+            stats.registerFound(word: "дуб")
+            stats.registerFound(word: "сосна")
+        }
+
+        if arguments.contains("--atlas-complete-3") { stats.registerJourneyVictory(chapterCount: 3) }
+        if arguments.contains("--atlas-complete-5") { stats.registerJourneyVictory(chapterCount: 5) }
+
+        if arguments.contains("--atlas-unlock-5") { journey.unlockNext(after: 3) }
+        if arguments.contains("--atlas-unlock-7") {
+            journey.unlockNext(after: 3)
+            journey.unlockNext(after: 5)
+        }
+        if arguments.contains("--atlas-unlock-9") {
+            journey.unlockNext(after: 3)
+            journey.unlockNext(after: 5)
+            journey.unlockNext(after: 7)
+        }
+        if state == "journey-full" || state == "journey-partial" {
+            journey.unlockNext(after: count)
+        }
+
+        self.defaults = defaults
+        self.suite = suite
+        self.progress = progress
+        self.settings = settings
+        self.stats = stats
+        self.journey = journey
+        self.tutorial = tutorial
+        self.largeText = arguments.contains("--atlas-large-text")
+        switch value("--atlas-screen") ?? "game" {
+        case "campaign-mission":
+            initialPath = selectedCampaignMission.map { [.tutorialGame(mission: $0.rawValue)] } ?? []
+            showProgressTab = false
+        case "tutorial-campaign-complete":
+            initialPath = [.tutorial, .tutorialGame(mission: AtlasTutorialMission.freeFlight.rawValue)]
+            showProgressTab = false
+        case "tutorial-first-goal", "tutorial-first-move":
+            initialPath = [.tutorialGame(mission: AtlasTutorialMission.firstStars.rawValue)]
+            showProgressTab = false
+        case "guided-five-goal", "guided-five-full":
+            initialPath = [.guidedFiveGame]
+            showProgressTab = false
+        case "free-three-won":
+            initialPath = [.tutorial, .freeThreeGame]
+            showProgressTab = false
+        case "home":
+            initialPath = []
+            showProgressTab = false
+        case "map":
+            initialPath = [.journey]
+            showProgressTab = false
+        case "progress":
+            initialPath = []
+            showProgressTab = true
+        default:
+            initialPath = [.game(forceNewGame: false)]
+            showProgressTab = false
+        }
+    }
+
+    var body: some View {
+        ContentView(progressManager: progress,
+                    settingsManager: settings,
+                    statsManager: stats,
+                    journeyProgressManager: journey,
+                    tutorialProgressManager: tutorial,
+                    initialPath: initialPath,
+                    showProgressTab: showProgressTab)
+            .dynamicTypeSize(largeText ? .accessibility3 : .large)
+            .onDisappear { defaults.removePersistentDomain(forName: suite) }
+    }
+}
+#endif

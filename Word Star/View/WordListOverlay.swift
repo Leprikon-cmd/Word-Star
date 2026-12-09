@@ -1,142 +1,103 @@
-//
-//  WordListOverlay.swift
-//  Word Star
-//
-//  Created by Евгений Зотчик on 28.05.2025.
-//
-
 import SwiftUI
 
-// 📋 Оверлей для отображения списка слов (угаданных и скрытых)
+private struct WordSection: Identifiable {
+    let length: Int
+    let words: [String]
+    var id: Int { length }
+}
+
 struct WordListOverlay: View {
     @ObservedObject var viewModel: GameViewModel
     var onClose: () -> Void
+    @State private var selectedWord: String?
 
-    @State private var selectedWord: String? = nil
-    @State private var backgroundImage: Image? = nil
+    private var sortedWords: [String] {
+        viewModel.validWords.sorted { $0.count == $1.count ? $0 < $1 : $0.count > $1.count }
+    }
+
+    private var sections: [WordSection] {
+        let grouped = Dictionary(grouping: sortedWords, by: \.count)
+        return grouped.keys.sorted(by: >).map { WordSection(length: $0, words: grouped[$0] ?? []) }
+    }
 
     var body: some View {
-        if let selected = selectedWord {
-            // 📖 Показываем определение выбранного слова
-            DefinitionOverlay(word: selected) {
-                selectedWord = nil
-            }
-        } else {
-            ZStack {
-                Color.black.opacity(0.5)
-                    .ignoresSafeArea()
-
-                VStack {
-                    Spacer()
-
-                    ZStack {
-                        // 🧻 Фон — пергамент
-                        backgroundImage?
-                            .resizable()
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity)
-                            .clipped()
-                            .cornerRadius(12)
-
-                        VStack(spacing: 12) {
-                            // ❌ Кнопка закрытия
-                            HStack {
-                                Spacer()
-                                Button("✖") {
-                                    onClose()
-                                }
-                                .font(.title)
-                                .padding()
-                            }
-
-                            // 🔤 Список слов
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    ForEach(groupedWords(), id: \.self) { row in
-                                        HStack(spacing: 10) {
-                                            ForEach(row, id: \.self) { word in
-                                                let isFound = viewModel.foundWords.contains(word)
-                                                let shouldReveal = viewModel.isSurrendered || isFound
-                                                let display = shouldReveal ? word : String(repeating: "🔲", count: word.count)
-
-                                                Text(display)
-                                                    .textStyle(size: 30)
-                                                    .foregroundColor(.black)
-                                                    .padding(8)
-                                                    .background(shouldReveal ? Color.white.opacity(0) : Color.gray.opacity(0))
-                                                    .cornerRadius(6)
-                                                    .onTapGesture {
-                                                        if shouldReveal {
-                                                            selectedWord = word
-                                                        }
-                                                    }
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(.bottom, 100)
-                            }
-
-                            // 🟨 Сообщение если игрок сдался
-                            if viewModel.isSurrendered {
-                                Text("Вы сдались. Все слова раскрыты.")
-                                    .textStyle(size: 18)
-                                    .padding(10)
-                                    .background(Color.yellow.opacity(0.8))
-                                    .cornerRadius(10)
-                                    .padding(.top, 8)
-                            }
-                        }
-                        .padding()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: UIScreen.main.bounds.height * 0.75)
-                    .padding(.horizontal)
+        NavigationStack {
+            Group {
+                if let selectedWord {
+                    DefinitionOverlay(word: selectedWord)
+                } else {
+                    wordList
                 }
             }
-            .onAppear {
-                loadBackground()
+            .background(AtlasTheme.paper.ignoresSafeArea())
+            .navigationTitle(selectedWord.map { $0.uppercased() } ?? "Слова партии")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        if selectedWord != nil { selectedWord = nil } else { onClose() }
+                    } label: {
+                        Image(systemName: selectedWord == nil ? "xmark" : "chevron.left")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(selectedWord == nil ? "Закрыть список слов" : "Вернуться к списку слов")
+                    .accessibilityIdentifier(selectedWord == nil ? "atlas-word-list-close" : "atlas-definition-close")
+                }
             }
         }
+        .tint(AtlasTheme.ink)
+        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
     }
 
-    // 📥 Загрузка фона из ассетов
-    private func loadBackground() {
-        backgroundImage = Image("parchment")
-    }
-
-    // 📚 Сортируем слова: длинные сначала, внутри — по алфавиту
-    private func wordSort(_ lhs: String, _ rhs: String) -> Bool {
-        if lhs.count != rhs.count {
-            return lhs.count > rhs.count
-        }
-        return lhs < rhs
-    }
-
-    // 🧱 Группируем слова в ряды (в зависимости от длины)
-    private func groupedWords() -> [[String]] {
-        let sorted = viewModel.validWords.sorted(by: wordSort)
-        var rows: [[String]] = []
-        var currentRow: [String] = []
-
-        for word in sorted {
-            let maxInRow: Int = {
-                if word.count >= 6 { return 1 }
-                else if word.count >= 4 { return 2 }
-                else { return 3 }
-            }()
-
-            currentRow.append(word)
-
-            if currentRow.count == maxInRow {
-                rows.append(currentRow)
-                currentRow = []
+    private var wordList: some View {
+        List {
+            if viewModel.isSurrendered {
+                Section {
+                    Text("Партия завершена. Все ответы раскрыты.")
+                        .font(.subheadline).foregroundStyle(AtlasTheme.paperSecondary)
+                }
+            }
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.words, id: \.self) { word in
+                        let revealed = viewModel.isSurrendered || viewModel.foundWords.contains(word)
+                        if revealed {
+                            Button { selectedWord = word } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "sparkle").foregroundStyle(AtlasTheme.paperSecondary)
+                                    Text(word).foregroundStyle(AtlasTheme.ink).fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 4)
+                                    if let mission = viewModel.tutorialMission {
+                                        Text(mission.coreWords.contains(word) ? "Основное" : "Бонус")
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(mission.coreWords.contains(word) ? AtlasTheme.gold : AtlasTheme.paperSecondary)
+                                    }
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(AtlasTheme.ink.opacity(0.45))
+                                }
+                                .padding(.vertical, 3)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(AtlasTheme.paper)
+                        } else {
+                            Label("\(word.count) букв", systemImage: "circle")
+                                .font(.body).foregroundStyle(AtlasTheme.paperSecondary)
+                                .padding(.vertical, 3)
+                                .accessibilityLabel("Скрытое слово, \(word.count) букв")
+                                .listRowBackground(AtlasTheme.paper)
+                        }
+                    }
+                } header: {
+                    Text("\(section.length) букв")
+                        .font(.custom("CormorantGaramond-Regular", size: 20, relativeTo: .headline))
+                        .foregroundStyle(AtlasTheme.paperSecondary)
+                }
             }
         }
-
-        if !currentRow.isEmpty {
-            rows.append(currentRow)
-        }
-
-        return rows
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(AtlasTheme.paper)
     }
 }

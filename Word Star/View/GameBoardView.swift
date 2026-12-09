@@ -1,236 +1,312 @@
-//
-//  GameBoard.swift
-//  Word Star
-//
-//  Created by ChatGPT & Евгений Зотчик on 28.05.2025.
-//
-
 import SwiftUI
+import UIKit
 
 struct GameBoardView: View {
     @ObservedObject var viewModel: GameViewModel
-
-    // 🌟 Константы визуала
-    let starSize: CGFloat = 340
-    let starRadius: CGFloat = 130
-    let letterCircleSize: CGFloat = 60
-    let letterFontSize: CGFloat = 40
-    let swipeTouchRadius: CGFloat = 40
-
-    // 📍 Координаты букв и выбранных точек
-    @State private var starPoints: [(position: CGPoint, letter: Character)] = []
-    @State private var selectedIndices: [Int] = []
-    @State private var selectedPoints: [CGPoint] = []
-
-    @State private var boxSize: CGSize = .zero
-    @State private var lastIndex: Int? = nil
-    @State private var lastSelectedIndex: Int? = nil
-    @State private var lastFrameMiss = false // был ли отвод пальца
-    @State private var currentDragPoint: CGPoint? = nil // 📍 текущая точка пальца
-    @State private var sparkPoints: [CGPoint] = [] // искры
+    var fieldSide: CGFloat? = nil
+    @Binding var requestedDefinitionWord: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var onVictoryRevealChange: (Bool) -> Void = { _ in }
+    var onNewWordFound: (String) -> Void = { _ in }
+    var onAlreadyFoundWord: (String) -> Void = { _ in }
+    var onRejectedWord: () -> Void = {}
+    var clearTransientEffectsToken: Int = 0
+    var pendingVictory: Bool = false
+    var guidedHintRoute: [Int] = []
+    @State private var revealTask: Task<Void, Never>?
+    @State private var showDefinition = false
+    @State private var selectedArticleWord: String?
 
     var body: some View {
-        VStack(spacing: 12) {
-            // 🔠 Текущее слово
-            Text(viewModel.getWord())
-                .textStyle(size: 35)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 8)
-                .background(
-                    Image("parchment")
-                        .resizable()
-                        .scaledToFill()
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .foregroundColor(.black)
-                .clipShape(Capsule())
+        VStack(spacing: 8) {
+            currentInputPanel
 
-            // 📣 Результат
-            Text(viewModel.result)
-                .textStyle(size: 30)
-                .foregroundColor(.gray)
-                .padding(.bottom, 20)
-
-            // 🌟 Звезда с буквами и свайпом
-            GeometryReader { geo in
-                ZStack {
-                    let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-
-                    // 🔄 Перерасчёт координат при появлении и смене букв
-                    Color.clear
-                        .onAppear {
-                            boxSize = geo.size
-                            starPoints = computeStarPoints(from: viewModel.letters, center: center, radius: starRadius)
-                        }
-                        .onChange(of: viewModel.letters) { newLetters in
-                            boxSize = geo.size
-                            starPoints = computeStarPoints(from: newLetters, center: center, radius: starRadius)
-                        }
-
-                    // ✨ Искры по пути свайпа — до линии, чтобы были под ней
-                    Canvas { context, size in
-                        for (i, point) in sparkPoints.enumerated() {
-                            let opacity = Double(i) / Double(sparkPoints.count)
-                            var circle = Path()
-                            circle.addEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
-                            context.fill(circle, with: .color(.yellow.opacity(opacity)))
-                        }
-                    }
-                    .frame(width: starSize, height: starSize)
-                    .drawingGroup()
-
-                    // ✨ Магическая линия свайпа
-                    MagicSwipePath(points: selectedPoints, trailingPoint: currentDragPoint)
-                        .stroke(
-                            LinearGradient(
-                                colors: [Color.yellow.opacity(0.9), Color.orange.opacity(0.6)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ),
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round)
-                        )
-                        .blur(radius: 1.5)
-                        .shadow(color: .yellow.opacity(0.6), radius: 5)
-                        .shadow(color: .orange.opacity(0.3), radius: 10)
-
-                    // 🔤 Буквы в звезде
-                    ForEach(starPoints.indices, id: \.self) { index in
-                        let point = starPoints[index].position
-                        let letter = starPoints[index].letter
-                        let isSelected = selectedIndices.contains(index)
-
-                        Text(String(letter))
-                            .textStyle(size: 40)
-                            .frame(width: letterCircleSize, height: letterCircleSize)
-                            .background(
-                                Image("parchment")
-                                    .resizable()
-                                    .scaledToFill()
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .foregroundColor(.black)
-                            .clipShape(Circle())
-                            .position(point)
-                    }
-                }
-                
-                .frame(width: starSize, height: starSize)
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard !viewModel.isSurrendered else { return }
-
-                            if selectedPoints.isEmpty {
-                                viewModel.clearSelection()
-                                selectedIndices.removeAll()
-                                selectedPoints.removeAll()
-                                lastIndex = nil
-                                lastFrameMiss = false
-                                // ✨ Добавляем точку для искр
-                                sparkPoints.append(value.location)
-                                if sparkPoints.count > 20 {
-                                    sparkPoints.removeFirst()
-                                }
-
-                                if let index = checkTouched(at: value.location) {
-                                    addLetter(index: index)
-                                    currentDragPoint = starPoints[index].position
-                                } else {
-                                    currentDragPoint = value.location
-                                    // ✨ Добавляем точку для искр
-                                    sparkPoints.append(value.location)
-                                    if sparkPoints.count > 20 {
-                                        sparkPoints.removeFirst()
-                                    }
-                                }
-
-                            } else {
-                                if let index = checkTouched(at: value.location) {
-                                    if index != lastIndex || lastFrameMiss {
-                                        addLetter(index: index)
-                                    }
-                                    lastFrameMiss = false
-                                    currentDragPoint = starPoints[index].position // ✅ прилипаем
-
-                                } else {
-                                    lastFrameMiss = true
-                                    currentDragPoint = value.location // 👉 свободное следование
-                                }
+            AtlasLetterField(letters: viewModel.letters, disabled: viewModel.isSurrendered || pendingVictory,
+                             guidedHintRoute: guidedHintRoute,
+                             onStart: { viewModel.clearSelection() },
+                             onLetter: { viewModel.addLetter($0) },
+                             onGeometryChange: { viewModel.clearSelection() },
+                             onEnd: { capture in
+                                 let word = viewModel.getWord()
+#if DEBUG
+                                 if ProcessInfo.processInfo.arguments.contains("--atlas-trace-diagnostic") {
+                                     NSLog("WS074_TOUCH word=\(word) vertices=\(capture.visitedIndices)")
+                                 }
+#endif
+                                 guard !word.isEmpty else { return }
+                                 let before = viewModel.foundWords
+                                 viewModel.tryAddWord(word)
+                                 let after = viewModel.foundWords
+                                 if after.count > before.count && after.contains(word) {
+                                     viewModel.recordGestureTrace(AtlasGestureTrace(word: word,
+                                         visitedIndices: capture.visitedIndices,
+                                         letterPositions: capture.letterPositions,
+                                         pathPoints: capture.pathPoints))
+                                     onNewWordFound(word)
+                                     beginVictoryReveal()
+                                     UIAccessibility.post(notification: .announcement, argument: "Новое созвездие: \(word)")
+                                 } else if before.contains(word) {
+                                     onAlreadyFoundWord(word)
+                                     UIAccessibility.post(notification: .announcement, argument: "Вы уже нашли это слово: \(word)")
+                                 } else {
+                                     onRejectedWord()
+                                     UIAccessibility.post(notification: .announcement, argument: "Попробуйте ещё")
+                                 }
+                                 viewModel.clearSelection()
+                             })
+                .aspectRatio(1, contentMode: .fit)
+                .frame(width: fieldSide, height: fieldSide)
+        }
+        .sheet(isPresented: $showDefinition) {
+            if let selectedArticleWord {
+                NavigationStack {
+                    DefinitionOverlay(word: selectedArticleWord)
+                        .navigationTitle("Статья")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+                        .toolbarBackground(.visible, for: .navigationBar)
+                        .toolbarColorScheme(.light, for: .navigationBar)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Готово") { showDefinition = false }
+                                    .frame(minHeight: 44)
+                                    .accessibilityIdentifier("atlas-constellation-definition-close")
                             }
                         }
-                        .onEnded { _ in
-                            let word = viewModel.getWord()
-                            viewModel.tryAddWord(word)
-
-                            viewModel.clearSelection()
-                            selectedIndices.removeAll()
-                            selectedPoints.removeAll()
-                            lastIndex = nil
-                            lastFrameMiss = false
-                            currentDragPoint = nil // ✅
-                            sparkPoints.removeAll()
-                        }
-                )
-            }
-            .frame(width: starSize, height: starSize)
-        }
-    }
-
-    // 📐 Координаты букв по вершинам звезды
-    private func computeStarPoints(from letters: [Character], center: CGPoint, radius: CGFloat) -> [(CGPoint, Character)] {
-        var points: [(CGPoint, Character)] = []
-        for i in 0..<letters.count {
-            let angleDeg = -90 + 144 * i
-            let angleRad = CGFloat(angleDeg) * (.pi / 180)
-            let x = center.x + cos(angleRad) * radius
-            let y = center.y + sin(angleRad) * radius
-            points.append((CGPoint(x: x, y: y), letters[i]))
-        }
-        return points
-    }
-
-    // ➕ Добавление буквы
-    private func addLetter(index: Int) {
-        let (position, char) = starPoints[index]
-        viewModel.addLetter(char)
-        selectedPoints.append(position)
-        selectedIndices.append(index)
-        lastIndex = index
-        lastFrameMiss = false
-    }
-
-    // 🔍 Проверка попадания по координате
-    private func checkTouched(at location: CGPoint) -> Int? {
-        for (index, pair) in starPoints.enumerated() {
-            let distance = hypot(pair.position.x - location.x, pair.position.y - location.y)
-            if distance <= swipeTouchRadius {
-                return index
+                }
+                .tint(AtlasTheme.ink)
+                .presentationDragIndicator(.visible)
             }
         }
-        return nil
+        .onChange(of: viewModel.letters) { _ in clearTransientEffects() }
+        .onChange(of: clearTransientEffectsToken) { _ in clearTransientEffects() }
+        .onChange(of: requestedDefinitionWord) { word in
+            guard let word else { return }
+            selectedArticleWord = word
+            showDefinition = true
+            requestedDefinitionWord = nil
+        }
+        .onDisappear { clearTransientEffects() }
+    }
+
+    private var currentInputPanel: some View {
+        GeometryReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(viewModel.getWord().isEmpty ? "Ваше слово" : viewModel.getWord().uppercased())
+                    .font(viewModel.getWord().isEmpty
+                          ? .system(size: 14, weight: .regular)
+                          : .custom("CormorantGaramond-Regular", size: 32, relativeTo: .largeTitle))
+                    .tracking(viewModel.getWord().isEmpty ? 1.2 : 0.5)
+                    .foregroundStyle(viewModel.getWord().isEmpty ? AtlasTheme.secondary : AtlasTheme.ivory)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(minWidth: proxy.size.width, minHeight: 62, alignment: .center)
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(AtlasTheme.secondary.opacity(0.4)).frame(width: 70, height: 0.5)
+                    }
+                }
+        }
+        .frame(height: 62)
+        .accessibilityIdentifier("atlas-input")
+    }
+
+    private func beginVictoryReveal() {
+        revealTask?.cancel()
+        onVictoryRevealChange(true)
+        revealTask = Task { @MainActor in
+            let delay: UInt64 = reduceMotion ? 180_000_000 : 820_000_000
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled else { return }
+            onVictoryRevealChange(false)
+            revealTask = nil
+        }
+    }
+
+    private func clearTransientEffects() {
+        revealTask?.cancel()
+        revealTask = nil
+        showDefinition = false
+        selectedArticleWord = nil
+        onVictoryRevealChange(false)
     }
 }
 
-// ✨ Кастомный путь для красивой кривой свайпа
-struct MagicSwipePath: Shape {
-    let points: [CGPoint]
-    let trailingPoint: CGPoint?
+struct AtlasLetterField: View {
+    let letters: [Character]
+    var disabled = false
+    var guidedHintRoute: [Int] = []
+    var onStart: () -> Void
+    var onLetter: (Character) -> Void
+    var onGeometryChange: () -> Void = {}
+    var onEnd: (AtlasGestureCapture) -> Void
+    @ScaledMetric(relativeTo: .title) private var glyphSize: CGFloat = 30
+    @State private var selection = AtlasGestureSelection()
+    @State private var trailing: CGPoint?
+    @State private var dragging = false
+    @State private var tracePoints: [AtlasTracePoint] = []
+    @State private var traceAnchors: [Bool] = []
+    @State private var wasOutside = false
 
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        guard !points.isEmpty else { return path }
-
-        path.move(to: points[0])
-
-        for i in 1..<points.count {
-            path.addLine(to: points[i])
+    var body: some View {
+        GeometryReader { proxy in
+            let geometry = AtlasBoardGeometry(size: proxy.size, count: letters.count)
+            let points = geometry.points
+            let hintedPoints = guidedHintRoute.compactMap { points.indices.contains($0) ? points[$0] : nil }
+            ZStack {
+                if let first = hintedPoints.first, hintedPoints.count > 1 {
+                    Path { path in
+                        path.move(to: first)
+                        hintedPoints.dropFirst().forEach { path.addLine(to: $0) }
+                    }
+                    .stroke(AtlasTheme.gold.opacity(0.8),
+                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 6]))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+                if dragging && !selection.indices.isEmpty {
+                    Path { path in
+                        let selected = selection.indices.compactMap { points.indices.contains($0) ? points[$0] : nil }
+                        if let first = selected.first {
+                            path.move(to: first)
+                            selected.dropFirst().forEach { path.addLine(to: $0) }
+                            if let trailing { path.addLine(to: trailing) }
+                        }
+                    }
+                    .stroke(AtlasTheme.ivory.opacity(0.72), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .accessibilityHidden(true)
+                }
+                ForEach(letters.indices, id: \.self) { index in
+                    let active = selection.indices.last == index
+                    let hintStep = guidedHintRoute.firstIndex(of: index)
+                    AtlasGlowingGlyph(
+                        text: String(letters[index]).uppercased(),
+                        font: .system(size: min(glyphSize, 36), weight: active ? .semibold : .medium),
+                        isActive: active
+                    )
+                    .frame(width: 52, height: 52).contentShape(Circle())
+                    .overlay {
+                        if let hintStep {
+                            ZStack(alignment: .topTrailing) {
+                                Circle()
+                                    .stroke(AtlasTheme.gold, style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+                                    .frame(width: 62, height: 62)
+                                    .shadow(color: AtlasTheme.gold.opacity(0.7), radius: 8)
+                                Text("\(hintStep + 1)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(AtlasTheme.night)
+                                    .frame(width: 18, height: 18)
+                                    .background(AtlasTheme.gold, in: Circle())
+                                    .offset(x: 4, y: -4)
+                            }
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .position(points[index])
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(letters[index]))
+                    .accessibilityValue(hintStep != nil ? "Подсказка" : "")
+                    .accessibilityIdentifier("atlas-letter-\(index)")
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("atlas-letter-field")
+            .highPriorityGesture(DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    guard !disabled else { return }
+                    if !dragging {
+                        onStart()
+                        dragging = true
+                        selection.clear()
+                        tracePoints = []
+                        traceAnchors = []
+                        wasOutside = false
+                    }
+                    trailing = value.location
+                    let nearest = geometry.nearest(to: value.location)
+                    let visited = selection.visit(nearest)
+                    appendTracePoint(value.location, size: proxy.size,
+                                     force: visited != nil || (nearest == nil && !wasOutside))
+                    wasOutside = nearest == nil
+                    if let visited { onLetter(letters[visited]) }
+                }
+                .onEnded { value in
+                    if dragging && !disabled {
+                        if let visited = selection.visit(geometry.nearest(to: value.location)) {
+                            onLetter(letters[visited])
+                        }
+                        appendTracePoint(value.location, size: proxy.size, force: true)
+                        let capture = AtlasGestureCapture(
+                            visitedIndices: selection.indices,
+                            letterPositions: points.map { AtlasTracePoint(normalized: $0, in: proxy.size) },
+                            pathPoints: tracePoints
+                        )
+                        onEnd(capture)
+                    }
+                    clear()
+                })
+            .onChange(of: proxy.size) { _ in clear(); onGeometryChange() }
+            .onChange(of: letters) { _ in clear() }
+            .onChange(of: disabled) { _ in clear() }
+            .allowsHitTesting(!disabled)
+            .accessibilityHidden(disabled)
+            .accessibilityElement(children: .contain)
+        }
+    }
+    private func appendTracePoint(_ point: CGPoint, size: CGSize, force: Bool) {
+        let normalized = AtlasTracePoint(normalized: point, in: size)
+        let corner = makesCorner(at: normalized)
+        let shouldAppend: Bool
+        if force || tracePoints.isEmpty {
+            shouldAppend = true
+        } else if let last = tracePoints.last {
+            let dx = normalized.x - last.x
+            let dy = normalized.y - last.y
+            let distance = hypot(dx, dy)
+            shouldAppend = distance >= 0.018 || corner
+        } else {
+            shouldAppend = true
         }
 
-        // 🔚 Последняя линия — к пальцу (если есть)
-        if let trailing = trailingPoint {
-            path.addLine(to: trailing)
+        if shouldAppend {
+            tracePoints.append(normalized)
+            traceAnchors.append(force || tracePoints.count == 1 || corner)
+            if tracePoints.count > 128 {
+                let lastIndex = tracePoints.count - 1
+                let retained = tracePoints.indices.filter { index in
+                    index == 0 || index == lastIndex || traceAnchors[index]
+                }
+                var keep = Set(retained)
+                if keep.count < 128 {
+                    for index in stride(from: 2, to: lastIndex, by: 2) where keep.count < 128 { keep.insert(index) }
+                }
+                var indices = keep.sorted()
+                if indices.count > 128 {
+                    let lastRetained = indices.count - 1
+                    indices = indices.enumerated().compactMap { item in
+                        item.offset == 0 || item.offset == lastRetained || item.offset.isMultiple(of: 2) ? item.element : nil
+                    }
+                }
+                tracePoints = indices.map { tracePoints[$0] }
+                traceAnchors = indices.map { traceAnchors[$0] }
+            }
         }
+    }
 
-        return path
+    private func makesCorner(at point: AtlasTracePoint) -> Bool {
+        guard tracePoints.count >= 3 else { return false }
+        let a = tracePoints[tracePoints.count - 2]
+        let b = tracePoints[tracePoints.count - 1]
+        let ax = b.x - a.x, ay = b.y - a.y
+        let bx = point.x - b.x, by = point.y - b.y
+        let denominator = hypot(ax, ay) * hypot(bx, by)
+        guard denominator > 0 else { return false }
+        return (ax * bx + ay * by) / denominator < 0.86
+    }
+
+    private func clear() {
+        selection.clear(); trailing = nil; dragging = false
+        tracePoints = []; traceAnchors = []; wasOutside = false
     }
 }

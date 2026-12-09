@@ -1,151 +1,100 @@
-//
-//  SettingsView.swift
-//  Word Star
-//
-//  Created by Евгений Зотчик on 28.05.2025.
-//
-
 import SwiftUI
 
 struct SettingsView: View {
-    @Environment(\.dismiss) var dismiss
-    @EnvironmentObject var fontManager: FontManager
-    @EnvironmentObject var settings: SettingsManager
-
-    @State private var showResetAlert = false
+    @EnvironmentObject private var settings: SettingsManager
+    @State private var showResetConfirmation = false
 
     var body: some View {
-        ZStack {
-            BackgroundManager()
-                .ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: 24) {
-                    header
-                    fontSelector
-                    backgroundSelector
-                    gameModeToggle
-                    soundToggle
-                    dictionarySelector
-                    resetButton
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 32)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                fontSection
+                dictionarySection
+                resetSection
             }
-        }
-        .alert(isPresented: $showResetAlert) {
-            Alert(
-                title: Text("Сбросить все настройки?"),
-                message: Text("Это действие нельзя отменить."),
-                primaryButton: .destructive(Text("Сбросить")) {
-                    settings.resetAll()
-                },
-                secondaryButton: .cancel()
-            )
-        }
-    }
-
-    private var header: some View {
-        Text("⚙️ Настройки")
-            .textStyle(size: 18)
-            .font(.largeTitle)
-            .padding(.top)
-    }
-
-    private var fontSelector: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("🖋️ Шрифт интерфейса")
-                .textStyle(size: 18)
-
-            Picker("Выбери шрифт", selection: $fontManager.selectedFontName) {
-                ForEach(fontManager.availableFonts, id: \.self) { font in
-                    Text(font)
-                        .textStyle(size: 18)
-                        .tag(font)
-                }
-            }
-            .pickerStyle(MenuPickerStyle()) // 👈 Выпадающее меню
-            .padding()
+            .padding(20)
+            .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
-            .background(Color.white.opacity(0.5))
-            .cornerRadius(8)
+        }
+        .background(AtlasTheme.paper.ignoresSafeArea())
+        .navigationTitle("Настройки")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.light, for: .navigationBar)
+        .tint(AtlasTheme.ink)
+        .alert("Сбросить настройки?", isPresented: $showResetConfirmation) {
+            Button("Сбросить", role: .destructive) { settings.resetAll() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будут включены все источники словарей. Текущая партия и статистика сохранятся.")
         }
     }
 
-    private var backgroundSelector: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("🌅— Тут будет выбор фона —")
-                .textStyle(size: 18)
-                .padding()
-                .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(0.5))
-                .cornerRadius(8)
+    private var fontSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Оформление")
+            Text("Основной текст набран системным шрифтом и поддерживает Dynamic Type. Для крупных книжных заголовков используется Cormorant Garamond.")
+                .font(.body)
+                .foregroundStyle(AtlasTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .atlasPaperCard()
     }
 
-    private var gameModeToggle: some View {
-        Toggle("🎮 Игровой режим (жизни, вызовы)", isOn: $settings.isGameModeEnabled)
-            .textStyle(size: 18)
-            .padding()
-            .background(Color.white.opacity(0.5))
-            .cornerRadius(8)
-    }
+    private var dictionarySection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Словари")
+            Text("Выберите хотя бы одного автора. Набор слов применяется при создании нового уровня, а авторы также фильтруют определения. Уже начатый уровень не меняется.")
+                .font(.body)
+                .foregroundStyle(AtlasTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
 
-    private var soundToggle: some View {
-        Toggle("🔈 Звук", isOn: $settings.isSoundEnabled)
-            .textStyle(size: 18)
-            .padding()
-            .background(Color.white.opacity(0.5))
-            .cornerRadius(8)
-    }
-
-    private var dictionarySelector: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("📚 Словари по авторам")
-                .textStyle(size: 18)
-
-            ForEach(["С. И. Ожегов", "А. П. Евгеньева", "В. И. Даль", "нет"], id: \.self) { author in
-                Toggle(authorLabel(author), isOn: Binding(
+            ForEach(SettingsManager.supportedAuthors, id: \.self) { author in
+                Toggle(isOn: Binding(
                     get: { settings.enabledAuthors.contains(author) },
-                    set: { isOn in
-                        if isOn {
-                            settings.enabledAuthors.insert(author)
-                        } else {
-                            settings.enabledAuthors.remove(author)
-                        }
-                    }
-                ))
-                .textStyle(size: 18)
-                .padding(.horizontal)
+                    set: { settings.setAuthor(author, enabled: $0) }
+                )) {
+                    Text(authorLabel(author))
+                        .font(.body)
+                        .foregroundStyle(AtlasTheme.ink)
+                }
+                .disabled(settings.enabledAuthors.count == 1 && settings.enabledAuthors.contains(author))
+                .tint(AtlasTheme.paperSecondary)
                 .padding(.vertical, 4)
-                .background(Color.white.opacity(0.4))
-                .cornerRadius(8)
+                Rectangle().fill(AtlasTheme.ink.opacity(0.1)).frame(height: 1)
             }
         }
-        .padding()
-        .background(Color.white.opacity(0.5))
-        .cornerRadius(8)
-    }
-    
-    private func authorLabel(_ author: String) -> String {
-        switch author {
-        case "нет":
-            return "🌐 GitHub-словарь без определений"
-        default:
-            return author
-        }
+        .atlasPaperCard()
     }
 
-    private var resetButton: some View {
-        Button(action: {
-            showResetAlert = true
-        }) {
-            Text("🧨 Сбросить настройки")
-                .foregroundColor(.red)
-                .padding()
-                .frame(maxWidth: .infinity)
-                .background(Color.white.opacity(0.5))
-                .cornerRadius(8)
+    private var resetSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("Сброс настроек")
+            Text("Включить все источники словарей. Партия и статистика останутся без изменений.")
+                .font(.body)
+                .foregroundStyle(AtlasTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { showResetConfirmation = true } label: {
+                Label("Вернуть настройки по умолчанию", systemImage: "arrow.counterclockwise")
+                    .font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(AtlasTheme.ink)
+            .accessibilityIdentifier("atlas-settings-reset")
         }
+        .atlasPaperCard()
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.custom("CormorantGaramond-Regular", size: 28, relativeTo: .title2))
+            .foregroundStyle(AtlasTheme.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func authorLabel(_ author: String) -> String {
+        author == "нет" ? "GitHub-словарь без определений" : author
     }
 }

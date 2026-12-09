@@ -10,9 +10,11 @@ import SwiftUI
 final class SettingsManager: ObservableObject {
     static let shared = SettingsManager() // 🧷 Синглтон
 
-    private let defaults = UserDefaults.standard
+    static let supportedAuthors = ["С. И. Ожегов", "А. П. Евгеньева", "В. И. Даль", "нет"]
+    private let defaults: UserDefaults
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         // 🔤 Загружаем настройки из UserDefaults
         self.selectedFont = defaults.string(forKey: "selectedFontName") ?? "DefaultFont"
         self.selectedBackground = defaults.string(forKey: "selectedBackground") ?? "default"
@@ -21,16 +23,10 @@ final class SettingsManager: ObservableObject {
         self.selectedDictionary = defaults.string(forKey: "selectedDictionary") ?? "all"
 
         // 📚 Загружаем включённые авторы
-        if let savedAuthors = defaults.array(forKey: "enabledAuthors") as? [String] {
-            self.enabledAuthors = Set(savedAuthors)
-        } else {
-            self.enabledAuthors = [
-                "С. И. Ожегов",
-                "А. П. Евгеньева",
-                "В. И. Даль",
-                "нет"
-            ]
-        }
+        let saved = Set(defaults.stringArray(forKey: "enabledAuthors") ?? Self.supportedAuthors)
+        let known = saved.intersection(Self.supportedAuthors)
+        self.enabledAuthors = known.isEmpty ? Set(Self.supportedAuthors) : known
+        defaults.set(Array(enabledAuthors).sorted(), forKey: "enabledAuthors")
     }
 
     // 🔤 Выбранный шрифт
@@ -64,8 +60,24 @@ final class SettingsManager: ObservableObject {
     // ✅ Автор(ы) включённые для показа словарей
     @Published var enabledAuthors: Set<String> {
         didSet {
-            let arrayToSave = Array(enabledAuthors)
+            let known = enabledAuthors.intersection(Self.supportedAuthors)
+            if known.isEmpty {
+                let previous = oldValue.intersection(Self.supportedAuthors)
+                enabledAuthors = previous.isEmpty ? Set(Self.supportedAuthors) : previous
+            } else if enabledAuthors != known {
+                enabledAuthors = known
+            }
+            let arrayToSave = Array(enabledAuthors).sorted()
             defaults.set(arrayToSave, forKey: "enabledAuthors")
+        }
+    }
+
+    func setAuthor(_ author: String, enabled: Bool) {
+        guard Self.supportedAuthors.contains(author) else { return }
+        if enabled {
+            enabledAuthors.insert(author)
+        } else if enabledAuthors.count > 1 {
+            enabledAuthors.remove(author)
         }
     }
 
@@ -83,11 +95,6 @@ final class SettingsManager: ObservableObject {
         isGameModeEnabled = false
         isSoundEnabled = true
         selectedDictionary = "all"
-        enabledAuthors = [
-            "С. И. Ожегов",
-            "А. П. Евгеньева",
-            "В. И. Даль",
-            "нет"
-        ]
+        enabledAuthors = Set(Self.supportedAuthors)
     }
 }

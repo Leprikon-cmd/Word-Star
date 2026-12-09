@@ -7,11 +7,15 @@
 
 import Foundation
 
+struct JourneyWinRecord: Codable, Equatable {
+    var wins: Int = 0
+}
+
 /// 📊 Менеджер статистики (Singleton + ObservableObject)
 final class StatsManager: ObservableObject {
     static let shared = StatsManager() // 🧷 глобальный доступ
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     private let foundWordsKey = "foundWords"
     private let gameStatsKey = "gameStats"
@@ -21,8 +25,10 @@ final class StatsManager: ObservableObject {
 
     /// 🎮 Статистика игр по уровням и режимам
     @Published private(set) var gameStats: [String: [PostWinMode: (total: Int, wins: Int)]] = [:]
+    @Published private(set) var journeyGameStats: [Int: JourneyWinRecord] = [:]
 
-    private init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         load()
     }
 
@@ -49,16 +55,22 @@ final class StatsManager: ObservableObject {
             }
             gameStats = result
         }
+
+        for chapterCount in AtlasJourney.chapterCounts {
+            if let data = defaults.data(forKey: "journey:\(chapterCount)"),
+               let record = try? JSONDecoder().decode(JourneyWinRecord.self, from: data) {
+                journeyGameStats[chapterCount] = record
+            }
+        }
     }
 
-    // 💾 Сохранение всех данных
-    private func save() {
-        // 💾 Сохраняем найденные слова
+    private func saveFoundWords() {
         if let wordData = try? JSONEncoder().encode(foundWords) {
             defaults.set(wordData, forKey: foundWordsKey)
         }
+    }
 
-        // 💾 Сохраняем статистику игр
+    private func saveGameStats() {
         var encodableStats: [String: [String: [Int]]] = [:]
         for (level, modeDict) in gameStats {
             var modeStats: [String: [Int]] = [:]
@@ -77,7 +89,7 @@ final class StatsManager: ObservableObject {
     func registerFound(word: String) {
         let key = word.lowercased()
         foundWords[key, default: 0] += 1
-        save()
+        saveFoundWords()
     }
 
     // ➕ Зарегистрировать игру
@@ -88,14 +100,28 @@ final class StatsManager: ObservableObject {
         if won { stat.wins += 1 }
         modeStats[mode] = stat
         gameStats[level] = modeStats
-        save()
+        saveGameStats()
+    }
+
+    func registerJourneyVictory(chapterCount: Int) {
+        guard AtlasJourney.chapterCounts.contains(chapterCount) else { return }
+        var record = journeyGameStats[chapterCount] ?? JourneyWinRecord()
+        record.wins += 1
+        journeyGameStats[chapterCount] = record
+        if let data = try? JSONEncoder().encode(record) {
+            defaults.set(data, forKey: "journey:\(chapterCount)")
+        }
     }
 
     // 🧼 Сброс всей статистики
     func resetAll() {
         foundWords = [:]
         gameStats = [:]
+        journeyGameStats = [:]
         defaults.removeObject(forKey: foundWordsKey)
         defaults.removeObject(forKey: gameStatsKey)
+        for chapterCount in AtlasJourney.chapterCounts {
+            defaults.removeObject(forKey: "journey:\(chapterCount)")
+        }
     }
 }
