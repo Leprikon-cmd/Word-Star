@@ -68,7 +68,7 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
 
     var goalDescription: String {
         if self == .firstStars { return "Найдите основные слова и наберите 10 звёзд." }
-        return "Загадка: \(record.clue) \(AtlasJourney.wordGoalDescription(chapterLetterCount))"
+        return "Загадка: \(record.clue) \(AtlasJourney.campaignGoalDescription(chapterLetterCount))"
     }
 
     static func makeSet(for mission: AtlasTutorialMission, from words: Set<String>) -> LetterSet? {
@@ -215,6 +215,7 @@ enum AtlasFiveLetterIntroduction {
 }
 
 enum AtlasJourney {
+    static let campaignStarGoals: [Int: Int] = [3: 20, 5: 45, 7: 90, 9: 125]
     static let chapterCounts = [3, 5, 7, 9]
     static let chapters: [AtlasJourneyChapter] = [
         AtlasJourneyChapter(letterCount: 3, selectionRule: .dictionaryWordsFromTiles,
@@ -243,11 +244,31 @@ enum AtlasJourney {
 
     static func wordGoalDescription(_ count: Int) -> String {
         let words = count == 3 ? "3 разных слова" : "\(count) разных слов"
-        return "Нужно \(words) и хотя бы одно длиной от \(count) букв."
+        return "Нужно \(words)."
+    }
+
+    static func campaignWordGoal(_ count: Int) -> Int {
+        switch count {
+        case 3: 3
+        case 5, 7, 9: count
+        default: 0
+        }
+    }
+
+    static func campaignStarGoal(_ count: Int) -> Int {
+        campaignStarGoals[count] ?? 0
+    }
+
+    static func campaignGoalDescription(_ count: Int) -> String {
+        "Нужно \(campaignWordGoal(count)) разных слов, загадка и \(campaignStarGoal(count)) ★."
+    }
+
+    static func campaignMissions(inChapter chapterIndex: Int) -> [AtlasTutorialMission] {
+        AtlasTutorialMission.allCases.filter { $0.chapterIndex == chapterIndex }
     }
 
     static func meetsWordGoal(count: Int, found: Set<String>) -> Bool {
-        found.lazy.filter { $0.count >= 2 }.count >= count && found.contains { $0.count >= count }
+        found.lazy.filter { $0.count >= 2 }.count >= count
     }
 
     static func chapterLabel(_ count: Int) -> String {
@@ -511,6 +532,13 @@ final class GameProgressManager: ObservableObject {
         for key in legacyKeys + [snapshotKey, tutorialSnapshotKey, freeThreeSnapshotKey, guidedFiveSnapshotKey] { defaults.removeObject(forKey: key) }
     }
 
+    #if DEBUG
+    func clearActiveCampaignSavesForDebug() {
+        defaults.removeObject(forKey: tutorialSnapshotKey)
+        defaults.removeObject(forKey: guidedFiveSnapshotKey)
+    }
+    #endif
+
     private func snapshotKey(for pathMode: GamePathMode?) -> String {
         switch pathMode {
         case .some(.tutorial): tutorialSnapshotKey
@@ -566,6 +594,7 @@ final class JourneyProgressManager: ObservableObject {
         let next = AtlasJourney.chapterCounts[index + 1]
         return openChapters.contains(next) ? next : nil
     }
+
 }
 
 final class TutorialProgressManager: ObservableObject {
@@ -677,4 +706,31 @@ final class TutorialProgressManager: ObservableObject {
             defaults.set(phase.rawValue, forKey: phaseKey)
         }
     }
+
+    #if DEBUG
+    func resetCampaignForDebug() {
+        completedMissions = []
+        phase = .lessons
+        hasStarted = false
+        for key in [key, previousKey, legacyKey, phaseKey, startedKey, autoStartPendingKey] {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.set(false, forKey: startedKey)
+        defaults.set(false, forKey: autoStartPendingKey)
+    }
+    #endif
 }
+
+#if DEBUG
+enum AtlasDebugCampaignReset {
+    static let launchArgument = "--atlas-reset-campaign-once"
+
+    @discardableResult
+    static func applyIfRequested(arguments: [String], defaults: UserDefaults = .standard) -> Bool {
+        guard arguments.contains(launchArgument) else { return false }
+        GameProgressManager(defaults: defaults).clearActiveCampaignSavesForDebug()
+        TutorialProgressManager(defaults: defaults, enablesFirstLaunchAutoStart: false).resetCampaignForDebug()
+        return true
+    }
+}
+#endif

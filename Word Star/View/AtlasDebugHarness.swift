@@ -40,6 +40,13 @@ struct AtlasDebugHarness: View {
         } else if state == "score-threshold" {
             letters = Array("карта")
             words = ["карта", "кат", "кар", "ка", "ар", "так"]
+        } else if state == "seven-goal" {
+            letters = Array("абонент")
+            words = ["абонент", "абоне", "абоет", "абнот", "абнет", "аноте",
+                     "абеон", "обнет", "боент", "беона", "етона"]
+        } else if state == "unattainable-seven" {
+            letters = Array("деревня")
+            words = ["деревня", "дер", "яд"]
         } else if state == "layout-answer" {
             let answer = count == 9 ? "мороженое" : "деревня"
             letters = Array(answer)
@@ -81,6 +88,7 @@ struct AtlasDebugHarness: View {
         case "ui-five-traces": foundWords = ["сон", "нос", "сосна"]
         case "score-threshold": foundWords = ["ка", "ар"]
         case "progress", "repeat": foundWords = ["дуб"]
+        case "unattainable-seven": foundWords = ["дер"]
         case "journey-ready": foundWords = ["ок", "то"]
         case "journey-birth": foundWords = ["от"]
         case "journey-full": foundWords = ["кот", "ток", "ок", "то"]
@@ -119,7 +127,11 @@ struct AtlasDebugHarness: View {
                                      pathPoints: pathPoints)
         }
         let fixtureSeedWord: String?
-        if state == "layout-answer" {
+        if state == "seven-goal" {
+            fixtureSeedWord = "абонент"
+        } else if state == "unattainable-seven" {
+            fixtureSeedWord = "деревня"
+        } else if state == "layout-answer" {
             fixtureSeedWord = String(letters)
         } else if state == "seed-bonus" {
             fixtureSeedWord = "ко"
@@ -137,7 +149,7 @@ struct AtlasDebugHarness: View {
                                   score: state == "tutorial-first-goal" ? 10
                                     : (state == "guided-five-goal" ? 15
                                     : (state == "guided-five-full" ? 95
-                                    : (state == "score-threshold" ? GameViewModel.ordinaryVictoryScore
+                                    : ((state == "score-threshold" || state == "unattainable-seven") ? GameViewModel.ordinaryVictoryScore
                                     : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0))))), level: 1,
                                   postWinMode: state == "challenge" ? .challenge : .normal,
                                   isSurrendered: state == "surrendered" || state == "journey-surrendered",

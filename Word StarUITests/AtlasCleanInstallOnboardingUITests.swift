@@ -305,7 +305,7 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         capture("e2e-mission-4-open", app: app)
 
         for word in ["ров", "вор", "во"] { try AtlasTriangleUITest.trace(word, in: app) }
-        finishCurrentStage(in: app, nextTitle: "Три буквы")
+        finishCurrentStage(in: app, nextTitle: "Первые звёзды · миссия 5")
         XCTAssertTrue(element("atlas-tutorial-objective", in: app).label.contains("Загадка:"))
         capture("e2e-mission-5-open", app: app)
 
@@ -376,17 +376,11 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
                 capture("e2e-mission-\(missionID)-completed", app: app)
             }
         }
-        XCTAssertTrue(element("atlas-tutorial-free-flight", in: app).waitForExistence(timeout: 30),
-                      "Free flight unlocks after all 35 authored missions")
-        capture("e2e-tutorial-map-free-flight-unlocked", app: app)
-        let freeFlight = element("atlas-tutorial-free-flight", in: app)
-        for _ in 0..<8 where !freeFlight.isHittable { app.swipeUp() }
-        XCTAssertTrue(freeFlight.isHittable)
-        freeFlight.tap()
-        XCTAssertTrue(app.staticTexts["Свободный полёт · 3 буквы"].waitForExistence(timeout: 30))
-        XCTAssertTrue(element("atlas-letter-field", in: app).exists)
-        capture("e2e-free-flight-board", app: app)
-        element("atlas-back", in: app).tap()
+        XCTAssertTrue(element("atlas-tutorial-chapter-1", in: app).waitForExistence(timeout: 30),
+                      "The completed campaign should show its four constellation choices")
+        XCTAssertTrue(element("atlas-tutorial-chapter-4", in: app).exists)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
+        capture("e2e-tutorial-map-complete", app: app)
         let mapBack = element("atlas-tutorial-back", in: app)
         if !mapBack.isHittable { app.swipeDown() }
         XCTAssertTrue(mapBack.waitForExistence(timeout: 8))

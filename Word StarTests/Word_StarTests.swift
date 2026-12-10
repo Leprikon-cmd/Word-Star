@@ -3,6 +3,52 @@ import Testing
 @testable import Word_Star
 
 struct Word_StarTests {
+    private func supportingFiveLetterWords(for answer: String, count: Int) -> Set<String> {
+        var candidates = Set<String>()
+        func build(_ prefix: [Character], _ remaining: [Character]) {
+            if prefix.count == 5 {
+                candidates.insert(String(prefix))
+                return
+            }
+            for index in remaining.indices {
+                var tail = remaining
+                let letter = tail.remove(at: index)
+                build(prefix + [letter], tail)
+            }
+        }
+        build([], Array(Set(answer)).sorted())
+        return Set(candidates.sorted().prefix(count))
+    }
+
+    private func readOnlyDictionarySourceURL() -> URL {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        return projectRoot.appendingPathComponent("Word Star/dictionary.json")
+    }
+
+    private func makeReadOnlyDictionaryFixture(alphabets: [[Character]]) throws -> URL {
+        let source = readOnlyDictionarySourceURL()
+        let allItems = try JSONDecoder().decode([DictionaryItem].self, from: Data(contentsOf: source))
+        let authors = Set(SettingsManager.supportedAuthors)
+        let allowedAlphabets = alphabets.map(Set.init)
+        let filtered = allItems.filter { item in
+            let word = item.word.lowercased()
+            let isGithubEntry = item.definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || item.author == "нет"
+            guard !isGithubEntry || authors.contains("нет") else { return false }
+            let itemAuthors = item.author.components(separatedBy: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard itemAuthors.contains(where: authors.contains), word.count >= 2 else { return false }
+            let symbols = Set(word)
+            return allowedAlphabets.contains { symbols.isSubset(of: $0) }
+        }
+        let fixture = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WordStar.WS007.Missions.\(UUID().uuidString).json")
+        try JSONEncoder().encode(filtered).write(to: fixture, options: .atomic)
+        return fixture
+    }
+
     @Test func denseLetterTargetsGrowOnlyForSevenAndNineAndPickTheNearestCenter() {
         for count in [3, 5] {
             let geometry = AtlasBoardGeometry(size: CGSize(width: 220, height: 220), count: count)
@@ -47,6 +93,8 @@ struct Word_StarTests {
                     words.insert(String([symbols[first], symbols[second]]))
                 }
             }
+            if count == 7 { words.formUnion(supportingFiveLetterWords(for: String(symbols), count: 10)) }
+            if count == 9 { words.formUnion(supportingFiveLetterWords(for: String(symbols), count: 18)) }
 
             let set = LetterSetGenerator.generateSet(from: words, letterCount: count)
             #expect(set != nil)
@@ -75,6 +123,7 @@ struct Word_StarTests {
                     words.insert(String([symbols[first], symbols[second]]))
                 }
             }
+            words.formUnion(supportingFiveLetterWords(for: answer, count: answer.count == 7 ? 10 : 18))
             let set = LetterSetGenerator.generateSet(from: words, letterCount: answer.count)
             #expect(set?.seedWord == answer)
             #expect(set?.letters.count == answer.count)
@@ -105,6 +154,7 @@ struct Word_StarTests {
                     words.insert(String([symbols[first], symbols[second]]))
                 }
             }
+            words.formUnion(supportingFiveLetterWords(for: answer, count: count == 7 ? 10 : 18))
 
             var impossibleRandom = Seeded(state: 17)
             #expect(AtlasBoardGeometry.safeRandomLayout(letters: Array(impossible), answer: impossible,
@@ -631,16 +681,16 @@ struct Word_StarTests {
         let settings = SettingsManager(defaults: defaults)
         let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
         let progress = GameProgressManager(defaults: defaults)
-        let words = ["абв", "аб", "ба", "ав"]
-        progress.saveProgress(letters: Array("абв"), foundWords: ["абв", "аб"], validWords: words,
-                              score: 25, level: 1, pathMode: .journey, chapterLetterCount: 3)
+        let words = ["карта", "кара", "арта", "кар", "кат", "рак", "так"]
+        progress.saveProgress(letters: Array("карта"), foundWords: ["карта", "кара", "арта", "кар", "кат"], validWords: words,
+                              score: 50, level: 1, pathMode: .journey, chapterLetterCount: 5)
         let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
 
-        #expect(vm.chapterGoalDescription == "Цель главы: найти не меньше 3 разных слов и хотя бы одно длиной от 3 букв")
-        #expect(vm.chapterGoalProgress == "Слова: 2/3 · слово от 3 букв: найдено")
+        #expect(vm.chapterGoalDescription == "Цель главы: 5 разных слов и не меньше 30 ★")
+        #expect(vm.chapterGoalProgress == "Слова: 5/5 · 30/30 ★")
         #expect(vm.remainingValidWordCount == 2)
         #expect(vm.showWinDialog)
-        vm.tryAddWord("ба")
+        vm.tryAddWord("рак")
         #expect(vm.showWinDialog)
         #expect(vm.remainingValidWordCount == 1)
         #expect(!vm.hasFoundAllValidWords)
@@ -650,22 +700,50 @@ struct Word_StarTests {
         #expect(vm.maximumStars == capBeforeContinue)
     }
 
+    @Test @MainActor func legacyChapterGoalProgressIncludesSourceBonusLikeVictory() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let seed = "кот"
+        let words = [seed, "ток", "кто", "окт", "тко", "отк", "ок"]
+        progress.saveProgress(letters: Array(seed), foundWords: [], validWords: words, score: 0, level: 1,
+                              pathMode: .journey, chapterLetterCount: 3,
+                              seedWord: seed, seedWordFound: false)
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+
+        vm.tryAddWord(seed)
+        vm.tryAddWord("ток")
+        vm.tryAddWord("кто")
+        #expect(vm.victoryProgressScore == 25)
+        #expect(vm.chapterGoalProgress == "Слова: 3/3 · 25/30 ★")
+        #expect(!vm.showWinDialog)
+
+        vm.tryAddWord("окт")
+        #expect(vm.victoryProgressScore == 30)
+        #expect(vm.chapterGoalProgress == "Слова: 3/3 · 30/30 ★")
+        #expect(vm.showWinDialog)
+    }
+
     @Test func journeyVictoryDoesNotRequireLongWordWhenScoreIsReached() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsManager(defaults: defaults)
         let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
         let progress = GameProgressManager(defaults: defaults)
-        let words = ["абв", "аб", "ба", "ав"]
-        progress.saveProgress(letters: Array("абв"), foundWords: ["аб", "ба"], validWords: words,
-                              score: 25, level: 1, pathMode: .journey, chapterLetterCount: 3)
+        let words = ["карта", "кара", "арта", "кар", "кат", "рак", "так"]
+        progress.saveProgress(letters: Array("карта"), foundWords: ["кара", "арта", "кар"], validWords: words,
+                              score: 25, level: 1, pathMode: .journey, chapterLetterCount: 5)
         let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
 
-        vm.tryAddWord("ав")
-        #expect(vm.chapterProgress == 3)
-        #expect(!vm.hasChapterLongWord)
+        vm.tryAddWord("кат")
+        #expect(vm.chapterProgress == 4)
+        #expect(!vm.showWinDialog)
+        vm.tryAddWord("рак")
+        #expect(vm.chapterProgress == 5)
         #expect(vm.showWinDialog)
-        #expect(vm.score == GameViewModel.ordinaryVictoryScore)
+        #expect(vm.score == 35)
     }
 
     @Test func journeyCannotSelectChallengeAfterSetIsCompleteButStartedChallengeGetsFinalBonus() {
@@ -790,17 +868,7 @@ struct Word_StarTests {
             let (defaults, suite) = makeDefaults()
             defer { defaults.removePersistentDomain(forName: suite) }
             let settings = SettingsManager(defaults: defaults)
-            var words: Set<String> = [answer]
-            let symbols = Array(answer)
-            for first in symbols.indices {
-                for second in symbols.indices where first != second {
-                    words.insert(String([symbols[first], symbols[second]]))
-                }
-            }
-            let items = words.map { DictionaryItem(word: $0, definition: "test", author: "С. И. Ожегов") }
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("WordStar.RepeatLayout.\(UUID().uuidString).json")
-            try JSONEncoder().encode(items).write(to: url)
+            let url = try makeReadOnlyDictionaryFixture(alphabets: [Array(answer)])
             defer { try? FileManager.default.removeItem(at: url) }
             let dictionary = DictionaryManager(settings: settings, dictionaryURL: url)
             let progress = GameProgressManager(defaults: defaults)
@@ -1028,7 +1096,7 @@ struct Word_StarTests {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsManager(defaults: defaults)
-        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: readOnlyDictionarySourceURL())
         let progress = GameProgressManager(defaults: defaults)
         let campaign = TutorialProgressManager(defaults: defaults)
         let stats = StatsManager(defaults: defaults)
@@ -1068,25 +1136,37 @@ struct Word_StarTests {
         restoredAfterRepeat.finishLesson(.firstStars)
         #expect(restoredAfterRepeat.openMission == .arch)
 
-        let missions: [(AtlasTutorialMission, [String], String)] = [
-            (.arch, ["арка", "рак", "кара"], "арк"),
-            (.anagrams, ["кот", "ток", "кто"], "кот"),
-            (.ditch, ["ров", "вор", "во"], "ров"),
-            (.freeFlight, ["дом", "до", "ом"], "дом")
-        ]
-        for (mission, words, expectedLetters) in missions {
+        for mission in AtlasTutorialMission.allCases.dropFirst() {
             #expect(campaign.openMission == mission)
-            let set = AtlasTutorialMission.makeSet(for: mission, from: Set(words))
-            #expect(set?.letters.sorted() == Array(expectedLetters).sorted())
-            let missionWords = set?.words.sorted() ?? []
-            progress.saveProgress(letters: mission.letters, foundWords: [], validWords: missionWords,
+            let set = try #require(AtlasTutorialMission.makeSet(for: mission, from: dictionary.getWords()))
+            let answer = try #require(mission.riddleAnswer)
+            let wordGoal = AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
+            let starGoal = AtlasJourney.campaignStarGoal(mission.chapterLetterCount)
+            var selectedWords = [answer]
+            var selectedStars = GameViewModel.stars(forLength: answer.count)
+            let candidates = set.words.subtracting([answer]).sorted {
+                let leftStars = GameViewModel.stars(forLength: $0.count)
+                let rightStars = GameViewModel.stars(forLength: $1.count)
+                return leftStars == rightStars ? $0 < $1 : leftStars > rightStars
+            }
+            for word in candidates {
+                guard selectedWords.count < wordGoal || selectedStars < starGoal else { break }
+                selectedWords.append(word)
+                selectedStars += GameViewModel.stars(forLength: word.count)
+            }
+            #expect(selectedWords.count >= wordGoal)
+            #expect(selectedStars >= starGoal)
+            progress.saveProgress(letters: mission.letters, foundWords: [], validWords: set.words.sorted(),
                                   score: 0, level: 1, pathMode: .tutorial, tutorialMission: mission)
             let vm = GameViewModel(dictionaryManager: dictionary,
                                    generator: LetterSetGenerator(dictionary: dictionary),
                                    gameLogic: GameLogic(), progressManager: progress,
                                    statsManager: stats, journeyProgressManager: journey,
                                    tutorialProgressManager: campaign, tutorialMission: mission)
-            for word in words { vm.tryAddWord(word) }
+            vm.tryAddWord(answer)
+            #expect(!vm.tutorialGoalReached)
+            for word in selectedWords.dropFirst() { vm.tryAddWord(word) }
+            #expect(vm.tutorialGoalReached)
             #expect(vm.showWinDialog)
             #expect(campaign.openMission == mission)
             vm.finishTutorialStage()
@@ -1098,31 +1178,6 @@ struct Word_StarTests {
             restored.finishLesson(mission)
             #expect(restored.openMission == expectedNext)
             #expect(restored.completedMissions == Set(1...mission.rawValue))
-        }
-        for mission in AtlasTutorialMission.allCases.dropFirst(5) {
-            #expect(campaign.openMission == mission)
-            let answer = try #require(mission.riddleAnswer)
-            let symbols = Array(Set(mission.letters)).sorted()
-            let syntheticWords = Set(symbols.flatMap { a in symbols.map { b in String([a, b]) } })
-            let fixture = syntheticWords.union([answer])
-            let set = AtlasTutorialMission.makeSet(for: mission, from: fixture)
-            #expect(set?.letters.sorted() == mission.letters.sorted())
-            #expect(set?.words == fixture)
-            progress.saveProgress(letters: mission.letters, foundWords: [], validWords: fixture.sorted(),
-                                  score: 0, level: 1, pathMode: .tutorial, tutorialMission: mission)
-            let vm = GameViewModel(dictionaryManager: dictionary,
-                                   generator: LetterSetGenerator(dictionary: dictionary),
-                                   gameLogic: GameLogic(), progressManager: progress,
-                                   statsManager: stats, journeyProgressManager: journey,
-                                   tutorialProgressManager: campaign, tutorialMission: mission)
-            vm.tryAddWord(answer)
-            #expect(!vm.tutorialGoalReached)
-            vm.finishTutorialStage()
-            #expect(campaign.openMission == mission)
-            for word in syntheticWords.sorted().prefix(mission.chapterLetterCount - 1) { vm.tryAddWord(word) }
-            #expect(vm.tutorialGoalReached)
-            vm.finishTutorialStage()
-            #expect(campaign.openMission == AtlasTutorialMission(rawValue: mission.rawValue + 1))
         }
         #expect(campaign.isFreeFlightUnlocked)
         #expect(campaign.phase == .complete)
@@ -1500,14 +1555,250 @@ struct Word_StarTests {
 
         let sevenLetterWords = ["деревня", "дерев", "дереве", "дерево", "дерн", "дер"]
         #expect(OrdinaryVictoryRules.threshold(words: sevenLetterWords,
-                                               letterCount: 7, seedWord: "деревня") == 30)
+                                               letterCount: 7, seedWord: "деревня") == 0)
 
         let nineLetterWords = ["телевизор", "телевиз", "телевизо", "лето", "тело", "тир", "зело", "взор"]
         #expect(OrdinaryVictoryRules.threshold(words: nineLetterWords,
-                                               letterCount: 9, seedWord: "телевизор") == 30)
+                                               letterCount: 9, seedWord: "телевизор") == 0)
 
         #expect(OrdinaryVictoryRules.threshold(words: ["котокот", "тототот"],
                                                letterCount: 3, seedWord: "кот") == 0)
+    }
+
+    @Test func ws007VictoryRulesRequireDistinctWordsAndBaseStarsWithoutBonuses() {
+        #expect(OrdinaryVictoryRules.target(for: 7) == 200)
+        #expect(OrdinaryVictoryRules.target(for: 9) == 350)
+        #expect(OrdinaryVictoryRules.minimumDistinctWords(for: 7) == 7)
+        #expect(OrdinaryVictoryRules.minimumDistinctWords(for: 9) == 9)
+        #expect(OrdinaryVictoryRules.baseScore(foundWords: ["деревня", "река", "карта"],
+                                                validWords: ["деревня", "река"]) == 60)
+
+        let seven = ["абонент", "абоне", "абоет", "абнот", "абнет", "аноте",
+                     "абеон", "обнет", "боент", "беона", "етона"]
+        #expect(OrdinaryVictoryRules.threshold(words: seven, letterCount: 7, seedWord: "абонент") == 200)
+        #expect(OrdinaryVictoryRules.threshold(words: Array(seven.prefix(6)), letterCount: 7, seedWord: "абонент") == 0)
+    }
+
+    @Test @MainActor func sevenLetterVictoryCountsSeedButNotFullSetBonusAndNeedsSevenWords() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let seed = "абонент"
+        let tenShortWords = supportingFiveLetterWords(for: seed, count: 10)
+        let allWords = Set([seed]).union(tenShortWords)
+        progress.saveProgress(GameSnapshot(letters: Array(seed), foundWords: [], validWords: Array(allWords),
+                                           score: 0, level: 1, seedWord: seed, seedWordFound: false))
+        let vm = GameViewModel(dictionaryManager: dictionary,
+                               generator: LetterSetGenerator(dictionary: dictionary),
+                               gameLogic: GameLogic(), progressManager: progress,
+                               statsManager: StatsManager(defaults: defaults),
+                               journeyProgressManager: JourneyProgressManager(defaults: defaults))
+        #expect(vm.victoryThreshold == 200)
+        vm.tryAddWord(seed)
+        for word in tenShortWords.sorted().prefix(6) { vm.tryAddWord(word) }
+        #expect(vm.victoryProgressScore == 180)
+        #expect(!vm.isLevelPassed)
+        vm.tryAddWord(tenShortWords.sorted()[6])
+        #expect(vm.isLevelPassed)
+        #expect(vm.foundWords.count == 8)
+        #expect(vm.victoryProgressScore == 200)
+
+        let bonusDefaultsPair = makeDefaults()
+        defer { bonusDefaultsPair.0.removePersistentDomain(forName: bonusDefaultsPair.1) }
+        let bonusDefaults = bonusDefaultsPair.0
+        let bonusDictionary = DictionaryManager(settings: SettingsManager(defaults: bonusDefaults), dictionaryURL: nil)
+        let bonusProgress = GameProgressManager(defaults: bonusDefaults)
+        let sevenShortWords = Set(tenShortWords.sorted().prefix(6))
+        bonusProgress.saveProgress(GameSnapshot(letters: Array(seed), foundWords: [],
+                                               validWords: Array(sevenShortWords.union([seed])), score: 0, level: 1,
+                                               seedWord: seed, seedWordFound: false))
+        let bonusVM = GameViewModel(dictionaryManager: bonusDictionary,
+                                    generator: LetterSetGenerator(dictionary: bonusDictionary),
+                                    gameLogic: GameLogic(), progressManager: bonusProgress,
+                                    statsManager: StatsManager(defaults: bonusDefaults),
+                                    journeyProgressManager: JourneyProgressManager(defaults: bonusDefaults))
+        for word in (sevenShortWords.union([seed])).sorted() { bonusVM.tryAddWord(word) }
+        #expect(bonusVM.challengeBonusGranted)
+        #expect(bonusVM.victoryThreshold == 0)
+        #expect(bonusVM.score > bonusVM.victoryProgressScore)
+        #expect(!bonusVM.isLevelPassed, "The full-set bonus must not create a reachable victory")
+    }
+
+    @Test @MainActor func ordinarySevenLetterVictoryRequiresBothStarsAndWordCount() {
+        func model(found: [String], valid: [String], score: Int, seed: String? = nil) -> GameViewModel {
+            let (defaults, _) = makeDefaults()
+            let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+            let progress = GameProgressManager(defaults: defaults)
+            progress.saveProgress(GameSnapshot(letters: Array("абонент"), foundWords: found, validWords: valid,
+                                               score: score, level: 1, seedWord: seed,
+                                               seedWordFound: seed.map(found.contains)))
+            return GameViewModel(dictionaryManager: dictionary,
+                                 generator: LetterSetGenerator(dictionary: dictionary),
+                                 gameLogic: GameLogic(), progressManager: progress,
+                                 statsManager: StatsManager(defaults: defaults),
+                                 journeyProgressManager: JourneyProgressManager(defaults: defaults))
+        }
+        let short = supportingFiveLetterWords(for: "абонент", count: 10)
+        let longFound = ["абонент", "абонент1", "абонент2", "абонент3", "абонент4", "абонент5"]
+        let starOnly = model(found: longFound, valid: longFound + Array(short), score: 300)
+        #expect(starOnly.victoryThreshold == 200)
+        #expect(!starOnly.isLevelPassed, "Enough stars without seven distinct words must not win")
+
+        let wordOnly = model(found: Array(short.prefix(7)), valid: Array(short), score: 35)
+        #expect(wordOnly.victoryThreshold == 200)
+        #expect(!wordOnly.isLevelPassed, "Seven distinct words without 200 qualifying stars must not win")
+    }
+
+    @Test @MainActor func savedFullSetBonusCannotSatisfyOrdinaryStarGoal() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let seed = "абонент"
+        let shorts = supportingFiveLetterWords(for: seed, count: 10).sorted()
+        let found = Array(shorts.prefix(7))
+        let progress = GameProgressManager(defaults: defaults)
+        progress.saveProgress(GameSnapshot(letters: Array(seed), foundWords: found,
+                                           validWords: [seed] + shorts, score: 250, level: 1,
+                                           challengeBonusGranted: true))
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let vm = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                               gameLogic: GameLogic(), progressManager: progress,
+                               statsManager: StatsManager(defaults: defaults),
+                               journeyProgressManager: JourneyProgressManager(defaults: defaults))
+        #expect(vm.victoryThreshold == 200)
+        #expect(vm.score == 250)
+        #expect(vm.victoryProgressScore == 140)
+        #expect(!vm.isLevelPassed, "A saved full-set bonus does not count toward the goal")
+    }
+
+    @Test @MainActor func campaignShortWordCanFinishIndependentStarGoalAfterAnswerAndWordGoal() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mission = AtlasTutorialMission(rawValue: 6)!
+        let fixtureURL = try makeReadOnlyDictionaryFixture(alphabets: [mission.letters])
+        defer { try? FileManager.default.removeItem(at: fixtureURL) }
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: fixtureURL)
+        let words = ["перец", "цеп", "ер", "ре", "пе", "пре"]
+        #expect(Set(dictionary.getWords()).isSuperset(of: words))
+        let progress = GameProgressManager(defaults: defaults)
+        progress.saveProgress(GameSnapshot(letters: mission.letters, foundWords: [], validWords: words,
+                                           score: 0, level: 1, pathMode: .tutorial,
+                                           tutorialMission: mission))
+        let vm = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                               gameLogic: GameLogic(), progressManager: progress,
+                               statsManager: StatsManager(defaults: defaults),
+                               journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                               tutorialProgressManager: TutorialProgressManager(defaults: defaults, enablesFirstLaunchAutoStart: false),
+                               tutorialMission: mission)
+        for word in ["перец", "цеп", "ер", "ре", "пе"] { vm.tryAddWord(word) }
+        #expect(vm.foundWords.count == 5)
+        #expect(vm.tutorialMissionProgress == 1)
+        #expect(vm.tutorialObjectiveProgress?.contains("40/45") == true)
+        #expect(!vm.tutorialGoalReached)
+        vm.tryAddWord("пре")
+        #expect(vm.tutorialGoalReached)
+    }
+
+    @Test func campaignMissionGoalsPreserveSonAndGroupAllThirtyFiveMissions() {
+        #expect(AtlasTutorialMission.firstStars.goalDescription == "Найдите основные слова и наберите 10 звёзд.")
+        #expect(AtlasJourney.campaignWordGoal(3) == 3)
+        #expect(AtlasJourney.campaignWordGoal(5) == 5)
+        #expect(AtlasJourney.campaignWordGoal(7) == 7)
+        #expect(AtlasJourney.campaignWordGoal(9) == 9)
+        #expect(AtlasJourney.campaignStarGoal(3) == 20)
+        #expect(AtlasJourney.campaignStarGoal(5) == 45)
+        #expect(AtlasJourney.campaignStarGoal(7) == 90)
+        #expect(AtlasJourney.campaignStarGoal(9) == 125)
+        #expect([1, 2, 3, 4].map { AtlasJourney.campaignMissions(inChapter: $0).count } == [5, 10, 10, 10])
+        #expect(!AtlasTutorialMission.arch.goalDescription.contains("длин"))
+    }
+
+    @Test func debugCampaignResetPreservesWordsStatsArchivesAndUnfinishedOrdinaryGame() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = GameProgressManager(defaults: defaults)
+        let normal = GameSnapshot(letters: Array("карта"), foundWords: ["ка"],
+                                  validWords: ["карта", "ка", "ар", "та"], score: 5, level: 2,
+                                  activeGameID: UUID())
+        let won = GameSnapshot(letters: Array("кот"), foundWords: ["кот", "ок", "то"],
+                               validWords: ["кот", "ок", "то"], score: 20, level: 1,
+                               isLevelPassed: true, victoryRegistered: true, activeGameID: UUID())
+        let campaign = GameSnapshot(letters: Array("деревня"), foundWords: ["дер"],
+                                    validWords: ["дер", "деревня"], score: 5, level: 1,
+                                    pathMode: .tutorial, tutorialMission: .mission16)
+        progress.saveProgress(won)
+        progress.saveProgress(normal)
+        progress.saveProgress(campaign)
+        defaults.set(Data([1, 2, 3]), forKey: "guided_five_progress_snapshot_v1")
+        let stats = StatsManager(defaults: defaults)
+        stats.registerFound(word: "сохранено")
+        stats.registerGame(level: "2", mode: .normal, won: true)
+        let journeyRecord = try JSONEncoder().encode(JourneyWinRecord(wins: 2))
+        defaults.set(journeyRecord, forKey: "journey:3")
+        let foundWordsBefore = defaults.data(forKey: "foundWords")
+        let gameStatsBefore = defaults.data(forKey: "gameStats")
+        let normalSaveBefore = defaults.data(forKey: "progress_snapshot_v1")
+        let archiveBefore = defaults.data(forKey: "won_games_archive_v1")
+
+        let tutorial = TutorialProgressManager(defaults: defaults, enablesFirstLaunchAutoStart: false)
+        (1...5).forEach { tutorial.complete(AtlasTutorialMission(rawValue: $0)!) }
+        let journey = JourneyProgressManager(defaults: defaults)
+        journey.unlockNext(after: 3)
+        journey.unlockNext(after: 5)
+        let legacyChaptersBefore = defaults.array(forKey: "journey_open_chapters_v1") as? [Int]
+        defaults.set([2, 4, 5], forKey: "tutorial_constellation_missions_v2_v1")
+        defaults.set([1, 2, 3, 4, 5], forKey: "tutorial_completed_missions_v1")
+
+        #expect(!AtlasDebugCampaignReset.applyIfRequested(arguments: [], defaults: defaults))
+        #expect(AtlasDebugCampaignReset.applyIfRequested(arguments: [AtlasDebugCampaignReset.launchArgument], defaults: defaults))
+
+        #expect(defaults.data(forKey: "progress_snapshot_v1") == normalSaveBefore)
+        #expect(defaults.data(forKey: "won_games_archive_v1") == archiveBefore)
+        #expect(GameProgressManager(defaults: defaults).loadProgress()?.letters == normal.letters)
+        #expect(GameProgressManager(defaults: defaults).loadProgress(pathMode: .tutorial)?.letters.isEmpty == nil)
+        #expect(GameProgressManager(defaults: defaults).loadProgress(pathMode: .guidedFive)?.letters.isEmpty == nil)
+        #expect(GameProgressManager(defaults: defaults).wonGames.count == 1)
+        #expect(defaults.data(forKey: "foundWords") == foundWordsBefore)
+        #expect(defaults.data(forKey: "gameStats") == gameStatsBefore)
+        #expect(defaults.data(forKey: "journey:3") == journeyRecord)
+        #expect(defaults.array(forKey: "journey_open_chapters_v1") as? [Int] == legacyChaptersBefore)
+        #expect(JourneyProgressManager(defaults: defaults).openChapters == [3, 5, 7])
+        let resetTutorial = TutorialProgressManager(defaults: defaults, enablesFirstLaunchAutoStart: false)
+        #expect(resetTutorial.completedMissions.isEmpty)
+        #expect(!resetTutorial.hasPendingAutomaticStart)
+        #expect(defaults.object(forKey: "tutorial_progress_snapshot_v1") == nil)
+        #expect(defaults.object(forKey: "guided_five_progress_snapshot_v1") == nil)
+        #expect(defaults.object(forKey: "tutorial_constellation_missions_v2_v1") == nil)
+        #expect(defaults.object(forKey: "tutorial_completed_missions_v1") == nil)
+    }
+
+    @Test @MainActor func legacySevenLetterSaveWithUnavailableGoalIsPreservedForExplicitReplacement() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let seed = "абонент"
+        let savedWords = ["абонент", "абоне"]
+        let progress = GameProgressManager(defaults: defaults)
+        progress.saveProgress(GameSnapshot(letters: Array(seed), foundWords: savedWords,
+                                           validWords: savedWords + ["абнот"], score: 55, level: 2,
+                                           seedWord: seed, seedWordFound: true))
+        let originalLetters = Array(seed)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let vm = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                               gameLogic: GameLogic(), progressManager: progress,
+                               statsManager: StatsManager(defaults: defaults),
+                               journeyProgressManager: JourneyProgressManager(defaults: defaults))
+        #expect(vm.victoryThreshold == 0)
+        #expect(!vm.hasAttainableVictoryThreshold)
+        #expect(vm.foundWords == savedWords)
+        #expect(!vm.isLevelPassed)
+        let preserved = progress.loadProgress()
+        #expect(vm.letters.sorted() == originalLetters.sorted())
+        #expect(preserved?.letters.sorted() == originalLetters.sorted())
+        #expect(Set(preserved?.foundWords ?? []) == Set(savedWords))
+        #expect(preserved?.score == 55)
+        #expect(preserved?.level == 2)
+        #expect(preserved?.seedWord == seed)
     }
 
     @Test @MainActor func archivedResumeNeverOverwritesSameModeActiveGameAcrossRelaunch() throws {

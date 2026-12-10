@@ -23,6 +23,41 @@ final class AtlasRedesignUITests: XCTestCase {
         add(attachment)
     }
 
+    @MainActor func testCampaignChapterPickerOpensItsOwnListAndGameBackReturnsThere() {
+        let app = launch(["--atlas-screen", "home", "--atlas-campaign-mission", "6"])
+        let path = element("atlas-journey", in: app)
+        XCTAssertTrue(path.waitForExistence(timeout: 20))
+        path.tap()
+
+        let secondChapter = element("atlas-tutorial-chapter-2", in: app)
+        XCTAssertTrue(secondChapter.waitForExistence(timeout: 10))
+        XCTAssertTrue(element("atlas-tutorial-chapter-1", in: app).label.contains("5 из 5"))
+        XCTAssertTrue(element("atlas-tutorial-chapter-2", in: app).label.contains("0 из 10"))
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
+        secondChapter.tap()
+
+        XCTAssertTrue(element("atlas-mission-list-title", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(element("atlas-tutorial-start-6", in: app).exists)
+        XCTAssertTrue(element("atlas-mission-card-15", in: app).exists)
+        XCTAssertFalse(element("atlas-mission-card-16", in: app).exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "atlas-tutorial-back").count, 1,
+                       "The mission list has one top back control")
+        let listBack = element("atlas-tutorial-back", in: app)
+        XCTAssertTrue(listBack.label.contains("К созвездиям"))
+        listBack.tap()
+        XCTAssertTrue(element("atlas-tutorial-chapter-4", in: app).waitForExistence(timeout: 5))
+
+        secondChapter.tap()
+        element("atlas-tutorial-start-6", in: app).tap()
+        XCTAssertTrue(element("atlas-back", in: app).waitForExistence(timeout: 20))
+        element("atlas-back", in: app).tap()
+        XCTAssertTrue(element("atlas-mission-list-title", in: app).waitForExistence(timeout: 10),
+                      "Leaving a campaign game should return to that chapter's mission list")
+        XCTAssertTrue(element("atlas-tutorial-resume-6", in: app).exists,
+                       "Returning to the list exposes the saved mission for resumption")
+        XCTAssertFalse(element("atlas-tutorial-chapter-2", in: app).exists)
+    }
+
     @MainActor func testSevenAndNineLetterSavedLayoutsUsePhysicalRingOrder() {
         for (count, answer) in [(7, "деревня"), (9, "мороженое")] {
             let app = launch(["--atlas-screen", "game", "--atlas-state", "layout-answer",
@@ -219,6 +254,7 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(training.label.contains("35 миссий"))
         training.tap()
         XCTAssertTrue(element("atlas-campaign-title", in: app).waitForExistence(timeout: 5))
+        element("atlas-tutorial-chapter-1", in: app).tap()
         element("atlas-tutorial-start-1", in: app).tap()
         XCTAssertTrue(element("atlas-letter-0", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "С → О → Н")).firstMatch.waitForExistence(timeout: 5))
@@ -243,6 +279,7 @@ final class AtlasRedesignUITests: XCTestCase {
         let campaign = element("atlas-journey", in: app)
         XCTAssertTrue(campaign.waitForExistence(timeout: 40))
         campaign.tap()
+        element("atlas-tutorial-chapter-1", in: app).tap()
         element("atlas-tutorial-start-1", in: app).tap()
         let wordList = element("atlas-word-list", in: app)
         XCTAssertTrue(wordList.waitForExistence(timeout: 10))
@@ -310,9 +347,12 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Миссия пройдена"].exists)
 
         element("atlas-back", in: app).tap()
-        let campaign = element("atlas-journey", in: app)
-        XCTAssertTrue(campaign.waitForExistence(timeout: 5))
-        campaign.tap()
+        let campaignTitle = element("atlas-campaign-title", in: app)
+        XCTAssertTrue(campaignTitle.waitForExistence(timeout: 5),
+                      "Back from the automatic first mission opens the campaign map")
+        XCTAssertFalse(element("atlas-journey", in: app).exists,
+                        "The campaign map is already open; Back must not route through home")
+        element("atlas-tutorial-chapter-1", in: app).tap()
         let resume = element("atlas-tutorial-resume-1", in: app)
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         resume.tap()
@@ -322,14 +362,15 @@ final class AtlasRedesignUITests: XCTestCase {
         for tile in AtlasTriangleUITest.tiles(in: app) { XCTAssertNotEqual(tile.value as? String, "Подсказка") }
         capture("atlas-first-triangle-resumed-no-hint", app: app)
 
-        try AtlasTriangleUITest.trace("он", in: app)
-        expectation(for: NSPredicate(format: "label == %@", "Очки: 10"), evaluatedWith: score)
-        waitForExpectations(timeout: 5)
-        XCTAssertTrue(words.label.contains("Найдено 2 из"))
-        XCTAssertFalse(app.buttons["Завершить миссию"].exists, "Bonus ОН does not replace the required НОС")
         try AtlasTriangleUITest.trace("нос", in: app)
-        XCTAssertTrue(app.buttons["Завершить миссию"].waitForExistence(timeout: 5))
-        XCTAssertTrue(element("atlas-tutorial-continue", in: app).exists)
+        let continueAfterGoal = element("atlas-tutorial-continue", in: app)
+        XCTAssertTrue(continueAfterGoal.waitForExistence(timeout: 5),
+                      "The second word reaches the goal and offers continuing on this board")
+        continueAfterGoal.tap()
+        XCTAssertTrue(words.label.contains("Найдено 2 из"))
+        XCTAssertEqual(score.label, "Очки: 10")
+        for tile in AtlasTriangleUITest.tiles(in: app) { XCTAssertNotEqual(tile.value as? String, "Подсказка") }
+        XCTAssertFalse(continueAfterGoal.exists, "Continuing dismisses the goal dialog without advancing the mission")
     }
 
     @MainActor func testSkipReturnsToMenuAndKeepsOrdinarySaveAvailable() {
@@ -381,9 +422,8 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         next.tap()
         XCTAssertTrue(element("atlas-tutorial-back", in: app).waitForExistence(timeout: 5))
-        let freeFlight = element("atlas-tutorial-free-flight", in: app)
-        for _ in 0..<6 where !freeFlight.isHittable { app.swipeUp() }
-        XCTAssertTrue(freeFlight.isHittable)
+        XCTAssertTrue(element("atlas-tutorial-chapter-1", in: app).exists)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
     }
 
     @MainActor func testCompletedTutorialReturnsToHomeWithoutDuplicatingMapAndReopens() {
@@ -398,9 +438,8 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(journeyEntry.waitForExistence(timeout: 5), "One Back from the map should reach the home screen")
         journeyEntry.tap()
         XCTAssertTrue(tutorialBack.waitForExistence(timeout: 5))
-        let freeFlight = element("atlas-tutorial-free-flight", in: app)
-        for _ in 0..<6 where !freeFlight.isHittable { app.swipeUp() }
-        XCTAssertTrue(freeFlight.isHittable, "The completed course should preserve free-flight access")
+        XCTAssertTrue(element("atlas-tutorial-chapter-4", in: app).exists)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
     }
 
     @MainActor func testFreeFlightReturnUsesExistingTutorialMap() {
@@ -666,11 +705,11 @@ final class AtlasRedesignUITests: XCTestCase {
         element("atlas-word-list-close", in: app).tap()
         XCTAssertFalse(element("atlas-tutorial-next", in: app).exists)
         XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 4"].exists)
-        for word in ["вор", "во"] { try AtlasTriangleUITest.trace(word, in: app) }
+        for word in ["вор", "во", "ор"] { try AtlasTriangleUITest.trace(word, in: app) }
         let finish = element("atlas-tutorial-finish", in: app)
         XCTAssertTrue(finish.waitForExistence(timeout: 10))
         finish.tap()
-        XCTAssertTrue(app.staticTexts["Три буквы"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 5"].waitForExistence(timeout: 10))
     }
 
     @MainActor private func assertCircularSwipeCannotAnswer(_ answer: String, count: Int,
@@ -737,7 +776,7 @@ final class AtlasRedesignUITests: XCTestCase {
         }
         let objective = element("atlas-tutorial-objective", in: app)
         XCTAssertTrue(objective.label.contains("Слова: 9/9"), objective.label)
-        XCTAssertTrue(objective.label.contains("слово от 9 букв: найдено"))
+        XCTAssertTrue(objective.label.contains("/75 ★"))
         XCTAssertTrue(objective.label.contains("загадка не решена"))
         XCTAssertFalse(element("atlas-tutorial-finish", in: app).exists)
         XCTAssertFalse(element("atlas-tutorial-next", in: app).exists)
@@ -952,7 +991,7 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["КАРТА"].exists)
         element("atlas-play-remaining", in: app).tap()
         XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 5))
-        XCTAssertEqual(element("atlas-score", in: app).label, "Очки: 30")
+        XCTAssertEqual(element("atlas-score", in: app).label, "Очки к победе: 30")
         XCTAssertEqual(element("atlas-score", in: app).value as? String, "Порог победы: 25 очков")
 
         element("atlas-game-menu", in: app).tap()
@@ -960,5 +999,26 @@ final class AtlasRedesignUITests: XCTestCase {
         app.buttons["Сдаться и открыть все слова"].tap()
         XCTAssertTrue(app.staticTexts["Партия завершена. Все ответы раскрыты."].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["карта"].firstMatch.exists)
+    }
+
+    @MainActor func testSevenLetterVictoryGoalFitsNarrowPhoneScoreRow() {
+        let app = launch(["--atlas-screen", "game", "--atlas-state", "seven-goal", "--atlas-count", "7"])
+        let score = element("atlas-score", in: app)
+        XCTAssertTrue(score.waitForExistence(timeout: 40))
+        XCTAssertEqual(score.label, "Очки к победе: 0")
+        XCTAssertEqual(score.value as? String, "Порог победы: 200 очков")
+        XCTAssertTrue(app.frame.contains(score.frame), "The score and 200-star goal must remain visible on a narrow iPhone")
+    }
+
+    @MainActor func testUnavailableLegacyGoalExplainsRecoveryWithoutReplacingTheSave() {
+        let app = launch(["--atlas-screen", "game", "--atlas-state", "unattainable-seven", "--atlas-count", "7"])
+        let recovery = element("atlas-unattainable-save-new-set", in: app)
+        XCTAssertTrue(recovery.waitForExistence(timeout: 40))
+        XCTAssertTrue(recovery.label.contains("Подобрать новый выполнимый набор"))
+        XCTAssertTrue(element("atlas-word-list", in: app).exists)
+        recovery.tap()
+        XCTAssertTrue(app.alerts["Начать заново?"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Отмена"].tap()
+        XCTAssertTrue(recovery.exists, "Cancelling recovery keeps the old party available")
     }
 }

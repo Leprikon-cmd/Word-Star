@@ -15,7 +15,25 @@ struct LetterSet: Sendable {
 
 enum OrdinaryVictoryRules {
     static let target = 30
+    static let sevenLetterTarget = 200
+    static let nineLetterTarget = 350
     static let maximumRequiredWordLength = 5
+
+    static func target(for letterCount: Int) -> Int {
+        switch letterCount {
+        case 7: sevenLetterTarget
+        case 9: nineLetterTarget
+        default: target
+        }
+    }
+
+    static func minimumDistinctWords(for letterCount: Int) -> Int {
+        letterCount == 7 || letterCount == 9 ? letterCount : 0
+    }
+
+    static func baseScore(foundWords: some Sequence<String>, validWords: some Sequence<String>) -> Int {
+        Set(foundWords).intersection(Set(validWords)).reduce(0) { $0 + GameViewModel.stars(forLength: $1.count) }
+    }
 
     static func shortMediumPoints(words: some Sequence<String>, letterCount: Int,
                                   seedWord: String?) -> Int {
@@ -32,7 +50,15 @@ enum OrdinaryVictoryRules {
 
     static func threshold(words: some Sequence<String>, letterCount: Int,
                           seedWord: String?) -> Int {
-        min(target, shortMediumPoints(words: words, letterCount: letterCount, seedWord: seedWord))
+        let distinct = Set(words).filter { $0.count >= 2 }.count
+        let requiredCount = minimumDistinctWords(for: letterCount)
+        guard distinct >= requiredCount else { return 0 }
+        let available = shortMediumPoints(words: words, letterCount: letterCount, seedWord: seedWord)
+        if letterCount == 7 || letterCount == 9 {
+            let required = target(for: letterCount)
+            return available >= required ? required : 0
+        }
+        return min(target, available)
     }
 }
 
@@ -97,7 +123,7 @@ final class LetterSetGenerator {
                 !Task.isCancelled && candidate.symbols.isSubset(of: base.symbols)
             }
             guard !Task.isCancelled else { return nil }
-            guard matching.count >= letterCount,
+            guard matching.count >= max(letterCount, OrdinaryVictoryRules.minimumDistinctWords(for: letterCount)),
                   matching.contains(where: { $0.length >= letterCount }) else { continue }
             guard OrdinaryVictoryRules.threshold(words: matching.map(\.word), letterCount: letterCount,
                                                  seedWord: base.word) > 0 else { continue }

@@ -92,7 +92,6 @@ struct GameScreenView: View {
     #endif
 
     private var modeTitle: String {
-        if viewModel.tutorialMission == .freeFlight { return "Три буквы" }
         if let mission = viewModel.tutorialMission {
             return mission.rawValue <= 5
                 ? "Первые звёзды · миссия \(mission.rawValue)"
@@ -221,7 +220,7 @@ struct GameScreenView: View {
                     } else if viewModel.pathMode == .tutorial {
                         Text(viewModel.tutorialCampaignComplete ? "Обучающая цепочка завершена." : "Миссия сохранена в прогрессе. Следующий шаг доступен на карте.")
                             .font(.body).multilineTextAlignment(.center)
-                        Button(viewModel.tutorialCampaignComplete ? "Свободный полёт · 3 буквы" : "К карте миссий") {
+                        Button("К списку созвездия") {
                             onShowJourneyMap()
                         }
                         .buttonStyle(AtlasButtonStyle(primary: true))
@@ -426,9 +425,12 @@ struct GameScreenView: View {
     private var topBar: some View {
         HStack(spacing: 0) {
             Button {
-                if viewModel.isGuidedTutorialStage { onExitTutorialToHome() } else { dismiss() }
+                if viewModel.pathMode == .tutorial { onShowJourneyMap() }
+                else if viewModel.isGuidedTutorialStage { onExitTutorialToHome() }
+                else { dismiss() }
             } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                .accessibilityLabel("На главную").accessibilityIdentifier("atlas-back")
+                .accessibilityLabel(viewModel.pathMode == .tutorial ? "К списку миссий" : "На главную")
+                .accessibilityIdentifier("atlas-back")
             Spacer(minLength: 4)
             Text(modeTitle)
                 .font(.custom("CormorantGaramond-Regular", size: 24, relativeTo: .title2))
@@ -474,6 +476,19 @@ struct GameScreenView: View {
                 score
             }
             .padding(.bottom, 2)
+            if (viewModel.pathMode == .free || viewModel.pathMode == .journey),
+               (viewModel.letters.count == 7 || viewModel.letters.count == 9),
+               !viewModel.hasAttainableVictoryThreshold {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Для этой сохранённой партии новая цель недостижима. Партия и найденные слова сохранены.")
+                        .font(.caption)
+                    Button("Подобрать новый выполнимый набор") { requestRestart() }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("atlas-unattainable-save-new-set")
+                }
+                .frame(maxWidth: 500, alignment: .leading)
+                .foregroundStyle(AtlasTheme.secondary)
+            }
             if let feedback = viewModel.scoringFeedback {
                 Text(feedback)
                     .font(.caption.weight(.semibold))
@@ -608,7 +623,7 @@ struct GameScreenView: View {
     private var score: some View {
         HStack(spacing: 6) {
             Image(systemName: "star.fill").foregroundStyle(AtlasTheme.gold)
-            Text("\(viewModel.score)").monospacedDigit()
+            Text("\(viewModel.victoryProgressScore)").monospacedDigit()
             if !viewModel.isGuidedTutorialStage && viewModel.hasAttainableVictoryThreshold {
                 Text("/ \(viewModel.victoryThreshold)")
                     .font(.caption.monospacedDigit())
@@ -627,7 +642,9 @@ struct GameScreenView: View {
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Очки: \(viewModel.score)")
+        .accessibilityLabel(viewModel.isGuidedTutorialStage
+            ? "Очки: \(viewModel.score)"
+            : "Очки к победе: \(viewModel.victoryProgressScore)")
         .accessibilityValue(viewModel.hasAttainableVictoryThreshold
             ? "Порог победы: \(viewModel.victoryThreshold) очков"
             : "Порог победы недоступен для этого сохранённого набора")

@@ -412,7 +412,7 @@ final class GameViewModel: ObservableObject {
             if !tutorialGoalWasReached && tutorialGoalReached { showWinDialog = true }
             return
         }
-        guard victoryThreshold > 0, !victoryRegistered, score >= victoryThreshold else { return }
+        guard meetsCompletionCondition(), !victoryRegistered else { return }
         victoryRegistered = true
         isLevelPassed = true
         showWinDialog = true
@@ -426,7 +426,14 @@ final class GameViewModel: ObservableObject {
     }
 
     private func meetsCompletionCondition() -> Bool {
-        victoryThreshold > 0 && score >= victoryThreshold
+        guard victoryThreshold > 0, victoryProgressScore >= victoryThreshold else { return false }
+        let foundValidWords = Set(foundWords).intersection(validWords)
+        let required = OrdinaryVictoryRules.minimumDistinctWords(for: letters.count)
+        guard foundValidWords.count >= required else { return false }
+        if pathMode == .journey, let chapterLetterCount, chapterLetterCount == 3 || chapterLetterCount == 5 {
+            return foundValidWords.count >= chapterLetterCount
+        }
+        return true
     }
 
     var victoryThreshold: Int {
@@ -434,6 +441,14 @@ final class GameViewModel: ObservableObject {
     }
 
     var hasAttainableVictoryThreshold: Bool { victoryThreshold > 0 }
+    private var baseFoundWordScore: Int {
+        OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
+    }
+    /// Stars that count toward victory. Includes the normal source-word award,
+    /// but deliberately excludes the full-set completion bonus.
+    var victoryProgressScore: Int {
+        baseFoundWordScore + (seedWordFound && seedWord.map(validWords.contains) == true ? 10 : 0)
+    }
     var isViewingArchivedGame: Bool { archivedGameID != nil }
 
     func tryAddWord(_ word: String) {
@@ -558,9 +573,11 @@ final class GameViewModel: ObservableObject {
         }
         let count = mission.chapterLetterCount
         let found = Set(foundWords)
-        let longWord = found.contains { $0.count >= count } ? "найдено" : "ещё нет"
         let riddle = mission.riddleAnswer.map(found.contains) == true ? "решена" : "не решена"
-        return "Слова: \(min(found.count, count))/\(count) · слово от \(count) букв: \(longWord) · загадка \(riddle)"
+        let goalWords = AtlasJourney.campaignWordGoal(count)
+        let stars = campaignBaseFoundScore
+        let goalStars = AtlasJourney.campaignStarGoal(count)
+        return "Слова: \(min(found.intersection(validWords).count, goalWords))/\(goalWords) · \(min(stars, goalStars))/\(goalStars) ★ · загадка \(riddle)"
     }
 
     var tutorialCampaignComplete: Bool { tutorialProgressManager.phase == .complete }
@@ -576,7 +593,13 @@ final class GameViewModel: ObservableObject {
             return score >= 10 && tutorialIndependentWordFound && mission.coreWords.isSubset(of: found)
         }
         guard let answer = mission.riddleAnswer, found.contains(answer) else { return false }
-        return AtlasJourney.meetsWordGoal(count: mission.chapterLetterCount, found: found)
+        let validFound = found.intersection(validWords)
+        return validFound.count >= AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
+            && campaignBaseFoundScore >= AtlasJourney.campaignStarGoal(mission.chapterLetterCount)
+    }
+
+    private var campaignBaseFoundScore: Int {
+        OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
     }
 
     private func showSourceWordMessage(_ message: String) {
@@ -601,16 +624,14 @@ final class GameViewModel: ObservableObject {
         guard pathMode == .journey, let chapterLetterCount else { return nil }
         return journeyProgressManager.nextOpenChapter(after: chapterLetterCount)
     }
-    var chapterProgress: Int { Set(foundWords).filter { $0.count >= 2 }.count }
-    var hasChapterLongWord: Bool { Set(foundWords).contains { $0.count >= (chapterLetterCount ?? Int.max) } }
+    var chapterProgress: Int { Set(foundWords).intersection(validWords).filter { $0.count >= 2 }.count }
     var chapterGoalDescription: String? {
         guard let chapterGoal else { return nil }
-        return "Цель главы: найти не меньше \(chapterGoal) разных слов и хотя бы одно длиной от \(chapterGoal) букв"
+        return "Цель главы: \(chapterGoal) разных слов и не меньше \(victoryThreshold) ★"
     }
     var chapterGoalProgress: String? {
         guard let chapterGoal else { return nil }
-        let longWordStatus = hasChapterLongWord ? "найдено" : "ещё нет"
-        return "Слова: \(min(chapterProgress, chapterGoal))/\(chapterGoal) · слово от \(chapterGoal) букв: \(longWordStatus)"
+        return "Слова: \(min(chapterProgress, chapterGoal))/\(chapterGoal) · \(min(victoryProgressScore, victoryThreshold))/\(victoryThreshold) ★"
     }
 
     var remainingValidWordCount: Int {

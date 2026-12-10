@@ -280,6 +280,10 @@ struct ContentView: View {
     }
 
     private func showTutorialMap(from gameIndex: Int) {
+        if automaticTutorialStage == .tutorial, gameIndex == 0 {
+            gamePath.removeAll()
+            return
+        }
         if gameIndex > 0, tutorialStage == .tutorial, isTutorialGame(gamePath[gameIndex - 1]) {
             gamePath.removeLast()
         } else if let mapIndex = gamePath[..<gameIndex].lastIndex(where: { $0 == .tutorial }) {
