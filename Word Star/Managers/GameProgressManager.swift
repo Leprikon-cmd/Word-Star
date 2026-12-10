@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CryptoKit
 
 enum GamePathMode: String, Codable, Sendable {
     case free
@@ -69,6 +70,17 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
     var goalDescription: String {
         if self == .firstStars { return "Найдите основные слова и наберите 10 звёзд." }
         return "Загадка: \(record.clue) \(AtlasJourney.campaignGoalDescription(chapterLetterCount))"
+    }
+
+    func meetsGoal(foundWords: [String], validWords: [String], score: Int, independentWordFound: Bool) -> Bool {
+        let found = Set(foundWords).intersection(validWords)
+        if self == .firstStars {
+            return score >= 10 && independentWordFound && coreWords.isSubset(of: found)
+        }
+        guard let riddleAnswer, found.contains(riddleAnswer) else { return false }
+        return found.count >= AtlasJourney.campaignWordGoal(chapterLetterCount)
+            && OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
+                >= AtlasJourney.campaignStarGoal(chapterLetterCount)
     }
 
     static func makeSet(for mission: AtlasTutorialMission, from words: Set<String>) -> LetterSet? {
@@ -357,18 +369,34 @@ struct GameSnapshot: Codable {
                      activeGameID: activeGameID)
     }
 
-    func hidingVictoryPrompt() -> GameSnapshot {
+    private var hasPlayableWords: Bool {
+        !letters.isEmpty && !isSurrendered && !Set(validWords).subtracting(foundWords).isEmpty
+    }
+
+    var isUnfinished: Bool { hasPlayableWords && !isLevelPassed }
+
+    func canResumeTutorial(_ mission: AtlasTutorialMission) -> Bool {
+        // Old campaign flags can describe a goal that the current mission no longer uses.
+        hasPlayableWords && matchesTutorialBoard(mission)
+    }
+
+    func recordingVictory(id: UUID, showWinDialog: Bool) -> GameSnapshot {
         GameSnapshot(letters: letters, foundWords: foundWords, validWords: validWords,
                      score: score, level: level, postWinMode: postWinMode,
                      isSurrendered: isSurrendered, isLevelPassed: isLevelPassed,
-                     showWinDialog: false, victoryRegistered: victoryRegistered,
+                     showWinDialog: showWinDialog, victoryRegistered: true, isLegacy: isLegacy,
                      gestureTraces: gestureTraces, pathMode: pathMode,
                      chapterLetterCount: chapterLetterCount, seedWord: seedWord,
                      seedWordFound: seedWordFound, tutorialMission: tutorialMission,
                      challengeBonusGranted: challengeBonusGranted,
                      tutorialGoalReached: tutorialGoalReached,
                      tutorialIndependentWordFound: tutorialIndependentWordFound,
-                     activeGameID: activeGameID)
+                     activeGameID: id)
+    }
+
+    func hidingVictoryPrompt() -> GameSnapshot {
+        guard let activeGameID, victoryRegistered else { return self }
+        return recordingVictory(id: activeGameID, showWinDialog: false)
     }
 
     var boardMaximumStars: Int {
@@ -391,6 +419,8 @@ final class GameProgressManager: ObservableObject {
     private let tutorialSnapshotKey = "tutorial_progress_snapshot_v1"
     private let freeThreeSnapshotKey = "free_three_progress_snapshot_v1"
     private let guidedFiveSnapshotKey = "guided_five_progress_snapshot_v1"
+    private let legacyTutorialArchiveKey = "tutorial_legacy_party_archive_v1"
+    private let additionalTutorialArchivesKey = "tutorial_additional_party_archives_v1"
     private let wonGamesKey = "won_games_archive_v1"
     private let legacyKeys = ["progress_letters", "progress_foundWords", "progress_validWords", "progress_score", "progress_level"]
 
@@ -433,7 +463,51 @@ final class GameProgressManager: ObservableObject {
             return
         }
         store(snapshot)
-        if snapshot.victoryRegistered { saveWonGame(snapshot) }
+        if snapshot.victoryRegistered, snapshot.pathMode != .tutorial {
+            saveWonGame(snapshot)
+        }
+    }
+
+    func archiveCampaignWin(_ snapshot: GameSnapshot) {
+        guard snapshot.pathMode == .tutorial, snapshot.activeGameID != nil else { return }
+        saveWonGame(snapshot)
+    }
+
+    func migrateCampaignWins(campaign: TutorialProgressManager, journey: JourneyProgressManager) {
+        if let data = defaults.data(forKey: tutorialSnapshotKey) {
+            migrateCampaignWin(data, isActive: true, campaign: campaign, journey: journey)
+        }
+        let inactive = [defaults.data(forKey: legacyTutorialArchiveKey)].compactMap { $0 }
+            + (defaults.array(forKey: additionalTutorialArchivesKey) as? [Data] ?? [])
+        for data in inactive.reversed() {
+            migrateCampaignWin(data, isActive: false, campaign: campaign, journey: journey)
+        }
+    }
+
+    private func migrateCampaignWin(_ data: Data, isActive: Bool,
+                                    campaign: TutorialProgressManager, journey: JourneyProgressManager) {
+        guard let snapshot = try? JSONDecoder().decode(GameSnapshot.self, from: data),
+              snapshot.pathMode == .tutorial, Self.isArchivable(snapshot),
+              let mission = snapshot.tutorialMission else { return }
+        let credited = campaign.completedMissions.contains(mission.rawValue)
+        let meetsGoal = snapshot.matchesTutorialBoard(mission)
+            && mission.meetsGoal(foundWords: snapshot.foundWords, validWords: snapshot.validWords,
+                                 score: snapshot.score, independentWordFound: snapshot.hasTutorialIndependentWordAfterSON)
+        guard (credited && (snapshot.victoryRegistered || (!snapshot.isSurrendered && meetsGoal)))
+                || (isActive && campaign.openMission == mission && (!snapshot.isSurrendered || snapshot.victoryRegistered) && meetsGoal) else { return }
+
+        // Old snapshots without an ID get a stable identity from their saved bytes,
+        // including when the same snapshot survives in more than one legacy slot.
+        let id = snapshot.activeGameID ?? UUID(uuid: Array(SHA256.hash(data: data)).withUnsafeBytes {
+            $0.loadUnaligned(as: uuid_t.self)
+        })
+        let won = snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog)
+        if wonGame(id: id) == nil { saveWonGame(won) }
+        if isActive && (snapshot.activeGameID == nil || !snapshot.victoryRegistered) { store(won) }
+        if isActive && !credited {
+            campaign.finishLesson(mission)
+            if [5, 15, 25].contains(mission.rawValue) { journey.unlockNext(after: mission.chapterLetterCount) }
+        }
     }
 
     func saveCorrectedLayout(from snapshot: GameSnapshot, letters: [Character], archivedGameID: UUID? = nil) {
@@ -459,23 +533,8 @@ final class GameProgressManager: ObservableObject {
     private func saveWonGame(_ snapshot: GameSnapshot) {
         guard Self.isArchivable(snapshot), snapshot.victoryRegistered else { return }
         let id = snapshot.activeGameID ?? UUID()
-        let archived: GameSnapshot
-        if snapshot.activeGameID == id {
-            archived = snapshot
-        } else {
-            archived = GameSnapshot(letters: snapshot.letters, foundWords: snapshot.foundWords,
-                                    validWords: snapshot.validWords, score: snapshot.score, level: snapshot.level,
-                                    postWinMode: snapshot.postWinMode, isSurrendered: snapshot.isSurrendered,
-                                    isLevelPassed: snapshot.isLevelPassed, showWinDialog: snapshot.showWinDialog,
-                                    victoryRegistered: snapshot.victoryRegistered, gestureTraces: snapshot.gestureTraces,
-                                    pathMode: snapshot.pathMode, chapterLetterCount: snapshot.chapterLetterCount,
-                                    seedWord: snapshot.seedWord, seedWordFound: snapshot.seedWordFound,
-                                    tutorialMission: snapshot.tutorialMission,
-                                    challengeBonusGranted: snapshot.challengeBonusGranted,
-                                    tutorialGoalReached: snapshot.tutorialGoalReached,
-                                    tutorialIndependentWordFound: snapshot.tutorialIndependentWordFound,
-                                    activeGameID: id)
-        }
+        let archived = snapshot.activeGameID == nil
+            ? snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog) : snapshot
         if let index = wonGames.firstIndex(where: { $0.activeGameID == id }) {
             wonGames[index] = archived
         } else {
@@ -486,7 +545,15 @@ final class GameProgressManager: ObservableObject {
     }
 
     private static func isArchivable(_ snapshot: GameSnapshot) -> Bool {
-        snapshot.pathMode != .tutorial && snapshot.pathMode != .guidedFive
+        switch snapshot.pathMode {
+        case .tutorial:
+            return snapshot.tutorialMission != nil && !snapshot.letters.isEmpty
+                && !snapshot.validWords.isEmpty && !snapshot.foundWords.isEmpty
+        case .guidedFive:
+            return false
+        default:
+            return true
+        }
     }
 
     private static func archiveSort(_ lhs: GameSnapshot, _ rhs: GameSnapshot) -> Bool {
@@ -514,18 +581,16 @@ final class GameProgressManager: ObservableObject {
     }
 
     func archiveTutorialPartyBeforeReplacing() {
-        let archiveKey = "tutorial_legacy_party_archive_v1"
         guard let data = defaults.data(forKey: tutorialSnapshotKey) else { return }
-        guard let firstArchive = defaults.data(forKey: archiveKey) else {
-            defaults.set(data, forKey: archiveKey)
+        guard let firstArchive = defaults.data(forKey: legacyTutorialArchiveKey) else {
+            defaults.set(data, forKey: legacyTutorialArchiveKey)
             return
         }
         guard firstArchive != data else { return }
-        let additionalKey = "tutorial_additional_party_archives_v1"
-        var additional = defaults.array(forKey: additionalKey) as? [Data] ?? []
+        var additional = defaults.array(forKey: additionalTutorialArchivesKey) as? [Data] ?? []
         guard !additional.contains(data) else { return }
         additional.append(data)
-        defaults.set(additional, forKey: additionalKey)
+        defaults.set(additional, forKey: additionalTutorialArchivesKey)
     }
 
     func clearProgress() {
@@ -626,13 +691,9 @@ final class TutorialProgressManager: ObservableObject {
             if !storedMissions.isEmpty { defaults.set(storedMissions.sorted(), forKey: key) }
         }
         completedMissions = storedMissions
-        if let storedPhase = defaults.string(forKey: phaseKey).flatMap(TutorialFlowPhase.init(rawValue:)) {
-            phase = storedPhase == .complete && !AtlasTutorialMission.allCases.allSatisfy({ storedMissions.contains($0.rawValue) })
-                ? .lessons : storedPhase
-        } else {
-            phase = AtlasTutorialMission.allCases.allSatisfy { storedMissions.contains($0.rawValue) }
-                ? .complete : .lessons
-        }
+        let allCompleted = AtlasTutorialMission.allCases.allSatisfy { storedMissions.contains($0.rawValue) }
+        let storedPhase = defaults.string(forKey: phaseKey).flatMap(TutorialFlowPhase.init(rawValue:))
+        phase = allCompleted ? .complete : (storedPhase == .fiveLetterIntro ? .fiveLetterIntro : .lessons)
         let hasSavedTutorialParty = defaults.data(forKey: "tutorial_progress_snapshot_v1") != nil
         hasStarted = defaults.object(forKey: startedKey) as? Bool
             ?? (!storedMissions.isEmpty || hasSavedTutorialParty)
@@ -653,10 +714,18 @@ final class TutorialProgressManager: ObservableObject {
         AtlasTutorialMission.allCases.first { !completedMissions.contains($0.rawValue) }
     }
 
-    var isFreeFlightUnlocked: Bool {
-        phase == .complete
-            || Set(1...5).isSubset(of: Set(defaults.array(forKey: legacyKey) as? [Int] ?? []))
-            || defaults.data(forKey: "free_three_progress_snapshot_v1") != nil
+    var campaignCompletionCount: Int {
+        AtlasTutorialMission.allCases.filter { completedMissions.contains($0.rawValue) }.count
+    }
+
+    func isFreeFlightUnlocked(letterCount: Int) -> Bool {
+        guard let index = AtlasJourney.chapterCounts.firstIndex(of: letterCount) else { return false }
+        let missions = AtlasJourney.campaignMissions(inChapter: index + 1)
+        return missions.allSatisfy { completedMissions.contains($0.rawValue) }
+    }
+
+    var freeFlightLetterCounts: [Int] {
+        AtlasJourney.chapterCounts.filter { isFreeFlightUnlocked(letterCount: $0) }
     }
 
     var shouldContinueTraining: Bool { hasStarted && phase != .complete }

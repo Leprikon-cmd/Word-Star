@@ -14,9 +14,11 @@ enum Screen: Hashable {
     case journey
     case journeyGame(chapterLetterCount: Int)
     case tutorial
+    case campaignMissions(chapter: Int)
     case tutorialGame(mission: Int)
     case guidedFiveGame
-    case freeThreeGame
+    case resumeGame(pathMode: GamePathMode?)
+    case freeFlight(letterCount: Int)
     case archivedGame(id: UUID)
     case settings
     case stats
@@ -32,8 +34,9 @@ private enum AtlasRootTab: Hashable {
 struct ContentView: View {
     @State private var gamePath: [Screen] = []
     @State private var selectedTab: AtlasRootTab = .game
-    @State private var tutorialStage: Screen?
     @State private var automaticTutorialStage: Screen?
+    @State private var pendingFreeFlightCount: Int?
+    @State private var confirmFreeFlightReplacement = false
     @StateObject private var fontManager: FontManager
     @StateObject private var settingsManager: SettingsManager
     @StateObject private var statsManager: StatsManager
@@ -82,6 +85,7 @@ struct ContentView: View {
                                            progressManager: progressManager,
                                            statsManager: statsManager,
                                            journeyProgressManager: journeyProgressManager,
+                                           tutorialProgressManager: tutorialProgressManager,
                                            dictionaryManager: dictionaryManager,
                                            onShowJourneyMap: { showJourneyMap() })
                                 .toolbar(.hidden, for: .tabBar)
@@ -99,37 +103,47 @@ struct ContentView: View {
                                            onShowJourneyMap: { showJourneyMap() })
                                 .toolbar(.hidden, for: .tabBar)
                         case .tutorial:
-                            TutorialMapView(progressManager: progressManager,
-                                            tutorialProgressManager: tutorialProgressManager) { navigate(to: $0) }
+                            JourneyMapView(gameProgressManager: progressManager,
+                                           journeyProgressManager: journeyProgressManager,
+                                           statsManager: statsManager,
+                                           campaign: tutorialProgressManager) { navigate(to: $0) }
+                                .toolbar(.hidden, for: .tabBar)
+                        case .campaignMissions(let chapter):
+                            CampaignMissionsView(chapter: chapter, progressManager: progressManager,
+                                                 progress: tutorialProgressManager) { navigate(to: $0) }
                                 .toolbar(.hidden, for: .tabBar)
                         case .tutorialGame, .guidedFiveGame:
-                            let stage = tutorialStage ?? screen
-                            tutorialStageView(stage)
-                                .id(stage)
+                            tutorialStageView(screen)
                                 .toolbar(.hidden, for: .tabBar)
-                        case .freeThreeGame:
-                            let savedFreeThree = progressManager.loadProgress(pathMode: .freeThree)
-                            let shouldResume = savedFreeThree?.isLevelPassed != true && savedFreeThree != nil
-                            GameScreenView(forceNewGame: !shouldResume, freeLetterCount: 3,
-                                           progressManager: progressManager,
-                                           statsManager: statsManager,
-                                           journeyProgressManager: journeyProgressManager,
+                        case .resumeGame(let pathMode):
+                            GameScreenView(forceNewGame: false, progressManager: progressManager,
+                                           statsManager: statsManager, journeyProgressManager: journeyProgressManager,
                                            tutorialProgressManager: tutorialProgressManager,
                                            dictionaryManager: dictionaryManager,
+                                           resumeLegacyFreeThree: pathMode == .freeThree,
                                            onShowJourneyMap: { showJourneyMap() })
                                 .toolbar(.hidden, for: .tabBar)
+                        case .freeFlight(let count):
+                            if tutorialProgressManager.isFreeFlightUnlocked(letterCount: count) {
+                                GameScreenView(forceNewGame: true, freeLetterCount: count,
+                                               progressManager: progressManager, statsManager: statsManager,
+                                               journeyProgressManager: journeyProgressManager,
+                                               tutorialProgressManager: tutorialProgressManager,
+                                               dictionaryManager: dictionaryManager,
+                                               onShowJourneyMap: { showJourneyMap() })
+                                    .toolbar(.hidden, for: .tabBar)
+                            }
                         case .archivedGame(let id):
                             if let snapshot = progressManager.wonGame(id: id) {
                                 GameScreenView(forceNewGame: false,
-                                               journeyChapterLetterCount: snapshot.pathMode == .journey ? snapshot.chapterLetterCount : nil,
-                                               freeLetterCount: snapshot.pathMode == .freeThree ? 3 : nil,
                                                progressManager: progressManager,
                                                statsManager: statsManager,
                                                journeyProgressManager: journeyProgressManager,
                                                tutorialProgressManager: tutorialProgressManager,
                                                dictionaryManager: dictionaryManager,
                                                archivedSnapshot: snapshot,
-                                               onShowJourneyMap: { showJourneyMap() })
+                                               onShowJourneyMap: { showJourneyMap() },
+                                               onExitArchive: { exitArchive() })
                                     .toolbar(.hidden, for: .tabBar)
                             } else {
                                 EmptyView()
@@ -146,6 +160,16 @@ struct ContentView: View {
                                 .toolbar(.visible, for: .navigationBar)
                         }
                     }
+            }
+            .alert("Заменить сохранённую партию?", isPresented: $confirmFreeFlightReplacement,
+                   presenting: pendingFreeFlightCount) { count in
+                Button("Заменить", role: .destructive) {
+                    pendingFreeFlightCount = nil
+                    openFreeFlight(count)
+                }
+                Button("Отмена", role: .cancel) { pendingFreeFlightCount = nil }
+            } message: { _ in
+                Text("Сначала будет подобран новый набор. Если поиск отменить или он не найдёт подходящий набор, текущая партия сохранится.")
             }
             .toolbarBackground(AtlasTheme.night, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
@@ -181,6 +205,9 @@ struct ContentView: View {
         .environmentObject(fontManager)
         .environmentObject(settingsManager)
         .environmentObject(statsManager)
+        .onAppear {
+            progressManager.migrateCampaignWins(campaign: tutorialProgressManager, journey: journeyProgressManager)
+        }
     }
 
     @ViewBuilder private var gameRoot: some View {
@@ -201,7 +228,7 @@ struct ContentView: View {
         case .tutorialGame(let mission):
             let selectedMission = AtlasTutorialMission(rawValue: mission)
             let savedTutorial = progressManager.loadProgress(pathMode: .tutorial)
-            let shouldResume = selectedMission.map { savedTutorial?.matchesTutorialBoard($0) == true } == true
+            let shouldResume = selectedMission.map { savedTutorial?.canResumeTutorial($0) == true } == true
             GameScreenView(forceNewGame: !shouldResume, tutorialMission: selectedMission,
                            progressManager: progressManager,
                            statsManager: statsManager,
@@ -209,7 +236,7 @@ struct ContentView: View {
                            tutorialProgressManager: tutorialProgressManager,
                            dictionaryManager: dictionaryManager,
                            onShowJourneyMap: { showJourneyMap() },
-                           onFinishTutorialStage: { advanceTutorialStage(from: screen) },
+                           onFinishTutorialStage: { returnFromMission(selectedMission) },
                            onSkipTutorial: { skipTutorial() },
                            onExitTutorialToHome: { exitTutorialToHome() })
                 .toolbar(.hidden, for: .tabBar)
@@ -223,14 +250,10 @@ struct ContentView: View {
                            tutorialProgressManager: tutorialProgressManager,
                            dictionaryManager: dictionaryManager,
                            onShowJourneyMap: { showJourneyMap() },
-                           onFinishTutorialStage: { advanceTutorialStage(from: screen) },
+                           onFinishTutorialStage: { showJourneyMap() },
                            onSkipTutorial: { skipTutorial() },
                            onExitTutorialToHome: { exitTutorialToHome() })
                 .toolbar(.hidden, for: .tabBar)
-        case .tutorial:
-            TutorialMapView(progressManager: progressManager,
-                            tutorialProgressManager: tutorialProgressManager,
-                            onBack: { exitTutorialToHome() }) { navigate(to: $0) }
         default:
             EmptyView()
         }
@@ -253,70 +276,58 @@ struct ContentView: View {
                 progressManager.archiveTutorialPartyBeforeReplacing()
             }
             tutorialProgressManager.beginTraining()
-            tutorialStage = nil
             gamePath.append(screen)
-        case .guidedFiveGame:
-            tutorialStage = nil
-            gamePath.append(screen)
-        case .game, .journey, .journeyGame, .tutorial, .freeThreeGame, .archivedGame, .settings:
+        case .resumeGame(.some(.tutorial)):
+            guard let mission = tutorialProgressManager.openMission,
+                  progressManager.loadProgress(pathMode: .tutorial)?.canResumeTutorial(mission) == true else { return }
+            gamePath = [.tutorial, .campaignMissions(chapter: mission.chapterIndex),
+                        .tutorialGame(mission: mission.rawValue)]
+        case .freeFlight(let count):
+            guard tutorialProgressManager.isFreeFlightUnlocked(letterCount: count) else { return }
+            if progressManager.loadProgress()?.isUnfinished == true {
+                pendingFreeFlightCount = count
+                confirmFreeFlightReplacement = true
+            } else {
+                openFreeFlight(count)
+            }
+        default:
             gamePath.append(screen)
         }
+    }
+
+    private func openFreeFlight(_ count: Int) {
+        guard tutorialProgressManager.isFreeFlightUnlocked(letterCount: count) else { return }
+        gamePath.append(.freeFlight(letterCount: count))
     }
 
     private func showJourneyMap() {
-        if gamePath.isEmpty && automaticTutorialStage != nil {
-            automaticTutorialStage = .tutorial
-        } else if gamePath == [.freeThreeGame] && automaticTutorialStage == .tutorial {
+        switch gamePath.last ?? automaticTutorialStage {
+        case .tutorialGame(let id):
+            returnFromMission(AtlasTutorialMission(rawValue: id))
+        case .freeFlight, .journeyGame:
             gamePath.removeLast()
-        } else if let last = gamePath.last, case .tutorialGame(_) = last {
-            showTutorialMap(from: gamePath.count - 1)
-        } else if let last = gamePath.last, case .freeThreeGame = last {
-            showTutorialMap(from: gamePath.count - 1)
-        } else if let last = gamePath.last, case .journeyGame(_) = last {
+        case .resumeGame where gamePath.dropLast().last == .tutorial:
             gamePath.removeLast()
-        } else {
-            gamePath = [.journey]
+        default:
+            automaticTutorialStage = nil
+            gamePath = [.tutorial]
         }
     }
 
-    private func showTutorialMap(from gameIndex: Int) {
-        if automaticTutorialStage == .tutorial, gameIndex == 0 {
-            gamePath.removeAll()
-            return
-        }
-        if gameIndex > 0, tutorialStage == .tutorial, isTutorialGame(gamePath[gameIndex - 1]) {
+    private func returnFromMission(_ mission: AtlasTutorialMission?) {
+        guard let mission else { return }
+        automaticTutorialStage = nil
+        let chapter = Screen.campaignMissions(chapter: mission.chapterIndex)
+        if gamePath.dropLast().last == chapter {
             gamePath.removeLast()
-        } else if let mapIndex = gamePath[..<gameIndex].lastIndex(where: { $0 == .tutorial }) {
-            gamePath.removeSubrange((mapIndex + 1)..<gamePath.count)
         } else {
-            gamePath.removeSubrange(gameIndex..<gamePath.count)
-            gamePath.append(.tutorial)
+            gamePath = [.tutorial, chapter]
         }
     }
 
-    private func isTutorialGame(_ screen: Screen) -> Bool {
-        switch screen {
-        case .tutorialGame, .guidedFiveGame: true
-        default: false
-        }
-    }
-
-    private func advanceTutorialStage(from source: Screen) {
-        guard isTutorialGame(source) else { return }
-        let isAutomaticRoot = gamePath.isEmpty && automaticTutorialStage == source
-        let activeDestination = gamePath.last.flatMap { isTutorialGame($0) ? (tutorialStage ?? $0) : nil }
-        guard isAutomaticRoot || activeDestination == source else { return }
-        if case .tutorialGame(let mission) = source {
-            guard tutorialProgressManager.completedMissions.contains(mission) else { return }
-        }
-
-        let next = tutorialProgressManager.openMission.map { Screen.tutorialGame(mission: $0.rawValue) } ?? .tutorial
-        if isAutomaticRoot {
-            automaticTutorialStage = next
-        } else {
-            // Keep the destination alive so a second tap cannot pop a newer board.
-            tutorialStage = next
-        }
+    private func exitArchive() {
+        gamePath.removeAll()
+        selectedTab = .words
     }
 
     private func skipTutorial() {
@@ -326,7 +337,6 @@ struct ContentView: View {
 
     private func exitTutorialToHome() {
         gamePath.removeAll()
-        tutorialStage = nil
         automaticTutorialStage = nil
         selectedTab = .game
     }

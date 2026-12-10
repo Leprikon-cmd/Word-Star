@@ -839,8 +839,8 @@ struct Word_StarTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsManager(defaults: defaults)
         let progress = GameProgressManager(defaults: defaults)
-        progress.saveProgress(letters: Array("кот"), foundWords: ["кот"], validWords: ["кот", "ок"],
-                              score: 15, level: 1, seedWord: "кот", seedWordFound: true)
+        progress.saveProgress(letters: Array("дубок"), foundWords: ["дубок"], validWords: ["дубок", "дуб"],
+                              score: 30, level: 1, seedWord: "дубок", seedWordFound: true)
 
         let words = ["карта", "кара", "тара", "ар", "ра", "та"]
         let items = words.map { DictionaryItem(word: $0, definition: "test", author: "С. И. Ожегов") }
@@ -915,7 +915,7 @@ struct Word_StarTests {
                                generator: LetterSetGenerator(dictionary: dictionary),
                                gameLogic: GameLogic(), progressManager: progress,
                                statsManager: stats, journeyProgressManager: journey,
-                               tutorialProgressManager: tutorial, freeLetterCount: 3)
+                               tutorialProgressManager: tutorial, freeLetterCount: 3, resumeLegacyFreeThree: true)
         #expect(vm.pathMode == .freeThree)
         vm.resetGame()
         for _ in 0..<200 where vm.isPreparing {
@@ -931,7 +931,7 @@ struct Word_StarTests {
                                     generator: LetterSetGenerator(dictionary: dictionary),
                                     gameLogic: GameLogic(), progressManager: progress,
                                     statsManager: stats, journeyProgressManager: journey,
-                                    tutorialProgressManager: tutorial, freeLetterCount: 3)
+                                    tutorialProgressManager: tutorial, freeLetterCount: 3, resumeLegacyFreeThree: true)
         #expect(resumed.pathMode == .freeThree)
         #expect(resumed.letters.count == 3)
     }
@@ -993,7 +993,7 @@ struct Word_StarTests {
                                        generator: LetterSetGenerator(dictionary: dictionary),
                                        gameLogic: GameLogic(), progressManager: progress,
                                        statsManager: stats, journeyProgressManager: journey,
-                                       tutorialProgressManager: tutorial, freeLetterCount: 3)
+                                       tutorialProgressManager: tutorial, freeLetterCount: 3, resumeLegacyFreeThree: true)
         #expect(freeFlight.pathMode == .freeThree)
         #expect(freeFlight.maximumStars == 40)
         freeFlight.tryAddWord("то")
@@ -1103,7 +1103,7 @@ struct Word_StarTests {
         let journey = JourneyProgressManager(defaults: defaults)
 
         #expect(campaign.openMission == .firstStars)
-        #expect(!campaign.isFreeFlightUnlocked)
+        #expect(campaign.freeFlightLetterCounts.isEmpty)
         progress.saveProgress(letters: Array("карта"), foundWords: ["карта"],
                               validWords: ["карта", "кат"], score: 20, level: 4)
         progress.saveProgress(letters: Array("сон"), foundWords: ["сон"],
@@ -1119,12 +1119,13 @@ struct Word_StarTests {
         resumed.tryAddWord("нос")
         #expect(resumed.showWinDialog)
         #expect(resumed.tutorialGoalReached)
-        #expect(campaign.openMission == .firstStars)
+        #expect(campaign.openMission == .arch)
+        #expect(progress.wonGames.count == 1)
         resumed.continueTutorialAfterGoal()
         #expect(progress.loadProgress(pathMode: .tutorial)?.tutorialGoalReached == true)
         resumed.finishTutorialStage()
         #expect(campaign.openMission == .arch)
-        #expect(!campaign.isFreeFlightUnlocked)
+        #expect(campaign.freeFlightLetterCounts.isEmpty)
         #expect(progress.loadProgress()?.pathMode == nil)
         #expect(progress.loadProgress()?.letters == Array("карта"))
         #expect(progress.loadProgress(pathMode: .tutorial)?.tutorialMission == .firstStars)
@@ -1136,8 +1137,12 @@ struct Word_StarTests {
         restoredAfterRepeat.finishLesson(.firstStars)
         #expect(restoredAfterRepeat.openMission == .arch)
 
+        let flightMilestones = [(letters: 3, lastMission: 5), (letters: 5, lastMission: 15),
+                                (letters: 7, lastMission: 25), (letters: 9, lastMission: 35)]
         for mission in AtlasTutorialMission.allCases.dropFirst() {
             #expect(campaign.openMission == mission)
+            let unlockedBefore = flightMilestones.filter { $0.lastMission < mission.rawValue }.map(\.letters)
+            #expect(campaign.freeFlightLetterCounts == unlockedBefore)
             let set = try #require(AtlasTutorialMission.makeSet(for: mission, from: dictionary.getWords()))
             let answer = try #require(mission.riddleAnswer)
             let wordGoal = AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
@@ -1165,21 +1170,26 @@ struct Word_StarTests {
                                    tutorialProgressManager: campaign, tutorialMission: mission)
             vm.tryAddWord(answer)
             #expect(!vm.tutorialGoalReached)
+            #expect(campaign.freeFlightLetterCounts == unlockedBefore)
             for word in selectedWords.dropFirst() { vm.tryAddWord(word) }
             #expect(vm.tutorialGoalReached)
             #expect(vm.showWinDialog)
-            #expect(campaign.openMission == mission)
-            vm.finishTutorialStage()
             let expectedNext = AtlasTutorialMission(rawValue: mission.rawValue + 1)
             #expect(campaign.openMission == expectedNext)
-            #expect(campaign.isFreeFlightUnlocked == (expectedNext == nil))
+            #expect(progress.wonGames.count == mission.rawValue)
+            let unlockedAfter = flightMilestones.filter { $0.lastMission <= mission.rawValue }.map(\.letters)
+            #expect(campaign.freeFlightLetterCounts == unlockedAfter)
+            vm.finishTutorialStage()
+            #expect(campaign.openMission == expectedNext)
+            #expect(campaign.freeFlightLetterCounts == unlockedAfter)
             #expect(progress.loadProgress(pathMode: .tutorial)?.isLevelPassed == true)
             let restored = TutorialProgressManager(defaults: defaults)
             restored.finishLesson(mission)
             #expect(restored.openMission == expectedNext)
             #expect(restored.completedMissions == Set(1...mission.rawValue))
+            #expect(restored.freeFlightLetterCounts == unlockedAfter)
         }
-        #expect(campaign.isFreeFlightUnlocked)
+        #expect(campaign.freeFlightLetterCounts == [3, 5, 7, 9])
         #expect(campaign.phase == .complete)
         let restoredCampaign = TutorialProgressManager(defaults: defaults)
         #expect(restoredCampaign.completedMissions == Set(1...35))
@@ -1314,6 +1324,7 @@ struct Word_StarTests {
         #expect(vm.tutorialGoalReached)
         #expect(vm.showWinDialog)
         #expect(campaign.phase == .fiveLetterIntro)
+        #expect(campaign.freeFlightLetterCounts == [3])
         #expect(vm.maximumStars == 95)
 
         vm.continueTutorialAfterGoal()
@@ -1335,7 +1346,7 @@ struct Word_StarTests {
         #expect(campaign.phase == .fiveLetterIntro)
         vm.finishTutorialStage()
         #expect(campaign.phase == .lessons)
-        #expect(!campaign.isFreeFlightUnlocked)
+        #expect(campaign.freeFlightLetterCounts == [3])
     }
 
     @Test func thirtyFiveMissionBankIsFixedPlayableAndAllowsReusingLetters() throws {
@@ -1409,6 +1420,7 @@ struct Word_StarTests {
                               score: 20, level: 1, isLevelPassed: true, showWinDialog: true,
                               victoryRegistered: true, pathMode: .tutorial, tutorialMission: mission,
                               tutorialGoalReached: true)
+        #expect(progress.loadProgress(pathMode: .tutorial)?.canResumeTutorial(mission) == true)
         let vm = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
                                gameLogic: GameLogic(), progressManager: progress,
                                statsManager: StatsManager(defaults: defaults),
@@ -1426,6 +1438,111 @@ struct Word_StarTests {
         #expect(campaign.openMission == .mission07)
     }
 
+    @Test func campaignMigrationImportsOnlyRetainedWinsAndIsIdempotent() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Array(1...34), forKey: "tutorial_constellation_missions_v3_v1")
+        defaults.set("complete", forKey: "tutorial_flow_phase_v1")
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let progress = GameProgressManager(defaults: defaults)
+
+        let oldWin = GameSnapshot(letters: Array("нос"), foundWords: ["сон", "нос"],
+                                  validWords: ["сон", "нос", "он"], score: 10, level: 1,
+                                  isSurrendered: true, isLevelPassed: true, victoryRegistered: true,
+                                  pathMode: .tutorial, tutorialMission: .firstStars)
+        let data = try JSONEncoder().encode(oldWin)
+        defaults.set(data, forKey: "tutorial_legacy_party_archive_v1")
+        defaults.set([data], forKey: "tutorial_additional_party_archives_v1")
+        progress.saveProgress(letters: Array("кот"), foundWords: ["то"], validWords: ["то", "кот"],
+                              score: 5, level: 1, pathMode: .freeThree)
+        #expect(campaign.freeFlightLetterCounts == [3, 5, 7])
+        #expect(campaign.openMission == .mission35)
+
+        progress.migrateCampaignWins(campaign: campaign, journey: journey)
+        let first = try #require(progress.wonGames.first)
+        #expect(progress.wonGames.count == 1)
+        #expect(first.letters == oldWin.letters)
+        #expect(first.validWords == oldWin.validWords)
+        #expect(first.foundWords == oldWin.foundWords)
+        #expect(first.isSurrendered)
+        #expect(first.score == 10)
+        #expect(progress.loadProgress(pathMode: .freeThree)?.foundWords == ["то"])
+
+        // Simulate PR #8 exiting mission 35 after the winning word, before pressing Finish.
+        let mission = AtlasTutorialMission.mission35
+        let words = ["окружение", "жук", "нож", "рок", "кино", "окно", "урок", "ужин", "крик"]
+        let last = GameSnapshot(letters: Array(mission.letters.reversed()), foundWords: words,
+                                validWords: words + ["уже"], score: 135, level: 1,
+                                pathMode: .tutorial, tutorialMission: mission)
+        progress.saveProgress(last)
+        let reopened = GameProgressManager(defaults: defaults)
+        reopened.migrateCampaignWins(campaign: campaign, journey: journey)
+        reopened.migrateCampaignWins(campaign: campaign, journey: journey)
+        #expect(reopened.wonGames.count == 2)
+        #expect(reopened.wonGame(id: try #require(first.activeGameID))?.letters == oldWin.letters)
+        #expect(reopened.wonGames.first { $0.tutorialMission == mission }?.letters == last.letters)
+        #expect(campaign.freeFlightLetterCounts == [3, 5, 7, 9])
+        defaults.set("lessons", forKey: "tutorial_flow_phase_v1")
+        let migratedCampaign = TutorialProgressManager(defaults: defaults)
+        #expect(migratedCampaign.freeFlightLetterCounts == [3, 5, 7, 9])
+        #expect(migratedCampaign.phase == .complete)
+    }
+
+    @Test func archivedCampaignPlayAndSurrenderLeaveTheActiveMissionUnchanged() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let progress = GameProgressManager(defaults: defaults)
+        let stats = StatsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let layout = Array("нос")
+        let words = ["сон", "нос", "он", "со"]
+        progress.saveProgress(letters: layout, foundWords: ["сон"], validWords: words, score: 5, level: 1,
+                              pathMode: .tutorial, tutorialMission: .firstStars)
+        let mission = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                                    gameLogic: GameLogic(), progressManager: progress, statsManager: stats,
+                                    journeyProgressManager: journey, tutorialProgressManager: campaign,
+                                    tutorialMission: .firstStars)
+        mission.tryAddWord("нос")
+        #expect(campaign.completedMissions == [1])
+        let first = try #require(progress.wonGames.first)
+        #expect(first.foundWords == ["сон", "нос"])
+        #expect(first.letters == layout)
+        #expect(first.score == 10)
+        #expect(progress.wonGames.count == 1)
+        mission.continueTutorialAfterGoal()
+        mission.tryAddWord("он")
+        let updated = try #require(progress.wonGames.first)
+        #expect(updated.activeGameID == first.activeGameID)
+        #expect(updated.foundWords == ["сон", "нос", "он"])
+        #expect(updated.score == 15)
+
+        progress.saveProgress(letters: Array("рак"), foundWords: ["рак"], validWords: ["рак", "арка"],
+                              score: 5, level: 1, pathMode: .tutorial, tutorialMission: .arch, activeGameID: UUID())
+        let before = defaults.data(forKey: "tutorial_progress_snapshot_v1")
+        let resume = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                                    gameLogic: GameLogic(), progressManager: progress, statsManager: stats,
+                                    journeyProgressManager: journey, tutorialProgressManager: campaign,
+                                    archivedSnapshot: updated)
+        #expect(resume.letters == layout)
+        resume.tryAddWord("он")
+        #expect(resume.score == 15)
+        #expect(stats.foundWords["он"] == 1)
+        resume.surrender()
+        resume.tryAddWord("со")
+        resume.finishTutorialStage()
+        #expect(resume.score == 15)
+        #expect(campaign.completedMissions == [1])
+        #expect(campaign.openMission == .arch)
+        #expect(defaults.data(forKey: "tutorial_progress_snapshot_v1") == before)
+        let reloaded = GameProgressManager(defaults: defaults)
+        #expect(reloaded.wonGames.count == 1)
+        #expect(reloaded.wonGames.first?.isSurrendered == true)
+        #expect(reloaded.wonGames.first?.foundWords == ["сон", "нос", "он"])
+    }
+
     @Test func expandingCampaignPreservesCompatibleOldCreditsWithoutFalseCompletion() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1435,11 +1552,27 @@ struct Word_StarTests {
         #expect(campaign.completedMissions == [1, 2, 3, 4, 5])
         #expect(campaign.openMission == .mission06)
         #expect(campaign.phase == .lessons)
-        #expect(campaign.isFreeFlightUnlocked)
+        #expect(campaign.freeFlightLetterCounts == [3])
         campaign.finishLesson(.mission06)
         #expect(campaign.openMission == .mission07)
         #expect(campaign.phase == .lessons)
         #expect(defaults.array(forKey: "tutorial_completed_missions_v1") as? [Int] == [1, 2, 3, 4, 5])
+    }
+
+    @Test func savedFlightAccessRequiresTheExactMissionIDsOfEachConstellation() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let storedKey = "tutorial_constellation_missions_v3_v1"
+        defaults.set(Array(1...4) + Array(6...15) + Array(17...25) + [36, 37, 38], forKey: storedKey)
+        let campaign = TutorialProgressManager(defaults: defaults)
+        #expect(campaign.openMission == .freeFlight)
+        #expect(campaign.freeFlightLetterCounts == [5])
+        #expect(!campaign.isFreeFlightUnlocked(letterCount: 6))
+
+        defaults.set(Array(6...14) + Array(26...35), forKey: storedKey)
+        let restored = TutorialProgressManager(defaults: defaults)
+        #expect(restored.openMission == .firstStars)
+        #expect(restored.freeFlightLetterCounts == [9])
     }
 
     @Test func replacingALegacyPartyArchivesItsExactSnapshot() throws {

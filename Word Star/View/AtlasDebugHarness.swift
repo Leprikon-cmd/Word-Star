@@ -26,6 +26,16 @@ struct AtlasDebugHarness: View {
         let progress = GameProgressManager(defaults: defaults)
         let stats = StatsManager(defaults: defaults)
         let journey = JourneyProgressManager(defaults: defaults)
+        if let legacyCount = value("--atlas-legacy-campaign-count").flatMap(Int.init), (1...35).contains(legacyCount) {
+            defaults.set(Array(1...legacyCount), forKey: "tutorial_constellation_missions_v3_v1")
+            // Reproduce a phase flag that disagrees with the saved mission credits.
+            defaults.set(legacyCount == 35 ? "lessons" : "complete", forKey: "tutorial_flow_phase_v1")
+        }
+        if arguments.contains("--atlas-legacy-free-save") {
+            defaults.set(Array(1...5), forKey: "tutorial_completed_missions_v1")
+            progress.saveProgress(letters: Array("кот"), foundWords: ["то"], validWords: ["кот", "то", "ок"],
+                                  score: 5, level: 1, pathMode: .freeThree, seedWord: "кот")
+        }
         let tutorial = TutorialProgressManager(defaults: defaults,
                                                enablesFirstLaunchAutoStart: arguments.contains("--atlas-first-launch"))
         let count = min(9, max(3, Int(value("--atlas-count") ?? "5") ?? 5))
@@ -160,7 +170,7 @@ struct AtlasDebugHarness: View {
                                     || state == "score-threshold",
                                   victoryRegistered: state == "score-threshold", gestureTraces: traces,
                                   pathMode: state == "tutorial-campaign-complete"
-                                    || state == "tutorial-first-goal"
+                                    || state == "tutorial-first-goal" || state == "tutorial-first-move"
                                     ? .tutorial : (state == "guided-five-goal" || state == "guided-five-full"
                                     ? .guidedFive : (state == "free-three-won" ? .freeThree : (isJourney ? .journey : nil))),
                                   chapterLetterCount: isJourney ? count : nil,
@@ -252,7 +262,7 @@ struct AtlasDebugHarness: View {
             initialPath = [.guidedFiveGame]
             showProgressTab = false
         case "free-three-won":
-            initialPath = [.tutorial, .freeThreeGame]
+            initialPath = [.tutorial, .resumeGame(pathMode: .freeThree)]
             showProgressTab = false
         case "home":
             initialPath = []

@@ -15,6 +15,7 @@ struct GameScreenView: View {
     let onFinishTutorialStage: () -> Void
     let onSkipTutorial: () -> Void
     let onExitTutorialToHome: () -> Void
+    let onExitArchive: () -> Void
     @StateObject private var viewModel: GameViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -47,10 +48,12 @@ struct GameScreenView: View {
          tutorialProgressManager: TutorialProgressManager = .shared,
          dictionaryManager: DictionaryManager = .shared,
          archivedSnapshot: GameSnapshot? = nil,
+         resumeLegacyFreeThree: Bool = false,
          onShowJourneyMap: @escaping () -> Void = {},
          onFinishTutorialStage: @escaping () -> Void = {},
          onSkipTutorial: @escaping () -> Void = {},
-         onExitTutorialToHome: @escaping () -> Void = {}) {
+         onExitTutorialToHome: @escaping () -> Void = {},
+         onExitArchive: @escaping () -> Void = {}) {
         self.forceNewGame = forceNewGame
         self.journeyChapterLetterCount = journeyChapterLetterCount
         self.tutorialMission = tutorialMission
@@ -60,6 +63,7 @@ struct GameScreenView: View {
         self.onFinishTutorialStage = onFinishTutorialStage
         self.onSkipTutorial = onSkipTutorial
         self.onExitTutorialToHome = onExitTutorialToHome
+        self.onExitArchive = onExitArchive
         _viewModel = StateObject(wrappedValue: {
             return GameViewModel(dictionaryManager: dictionaryManager,
                                  generator: LetterSetGenerator(dictionary: dictionaryManager),
@@ -72,6 +76,7 @@ struct GameScreenView: View {
                                  tutorialMission: tutorialMission,
                                  freeLetterCount: freeLetterCount,
                                  guidedFiveIntroduction: guidedFiveIntroduction,
+                                 resumeLegacyFreeThree: resumeLegacyFreeThree,
                                  archivedSnapshot: archivedSnapshot)
         }())
     }
@@ -87,6 +92,7 @@ struct GameScreenView: View {
         self.onFinishTutorialStage = {}
         self.onSkipTutorial = {}
         self.onExitTutorialToHome = {}
+        self.onExitArchive = {}
         _viewModel = StateObject(wrappedValue: fixture)
     }
     #endif
@@ -102,7 +108,7 @@ struct GameScreenView: View {
         if viewModel.pathMode == .journey, let count = viewModel.chapterLetterCount {
             return AtlasJourney.chapterLabel(count)
         }
-        return "Свободная игра"
+        return "Свободная игра · \(AtlasJourney.letterCountLabel(viewModel.letters.count))"
     }
 
     #if DEBUG
@@ -120,14 +126,14 @@ struct GameScreenView: View {
 
     private func finishTutorialStage() {
         guard !didFinishTutorialStage else { return }
-        if !viewModel.hasRecordedTutorialVictory { viewModel.finishTutorialStage() }
+        viewModel.finishTutorialStage()
         guard viewModel.pathMode == .tutorial ? viewModel.hasRecordedTutorialVictory : viewModel.isLevelPassed else { return }
         didFinishTutorialStage = true
         onFinishTutorialStage()
     }
 
     private var tutorialHint: String? {
-        guard viewModel.tutorialMission == .firstStars else { return nil }
+        guard viewModel.tutorialMission == .firstStars, !viewModel.isViewingArchivedGame else { return nil }
         return viewModel.foundWords.contains("сон")
             ? "Теперь собери другое слово из этих букв."
             : "Первый ход: проведите по буквам С → О → Н."
@@ -193,43 +199,21 @@ struct GameScreenView: View {
                             Button("Пропустить обучение", action: onSkipTutorial)
                                 .buttonStyle(AtlasButtonStyle())
                         }
-                    } else if viewModel.pathMode == .tutorial {
-                        Text(viewModel.tutorialMission == .freeFlight
-                             ? "Цель миссии выполнена. Следующая глава созвездия открыта."
-                             : "Цель миссии выполнена. Следующая миссия уже открыта.")
-                            .font(.body).multilineTextAlignment(.center)
-                        Button("К карте миссий") {
-                            viewModel.confirmWinDialog()
-                            onShowJourneyMap()
-                        }
-                        .buttonStyle(AtlasButtonStyle(primary: true)).accessibilityIdentifier("atlas-win-confirm")
                     } else {
                         nonTutorialVictoryActions
                     }
                 }
-            } else if viewModel.isLevelPassed && viewModel.isGuidedTutorialStage
-                && !(viewModel.pathMode == .tutorial && viewModel.isSurrendered)
-                && !revealingConstellation && !viewModel.isPreparing && !viewModel.preparationFailed && !confirmNextChapterReplacement {
-                AtlasModal(title: viewModel.pathMode == .tutorial ? "Миссия пройдена" : (viewModel.pathMode == .journey ? "Глава пройдена" : "Что дальше?")) {
-                    if viewModel.isGuidedTutorialStage {
-                        Text("Этап сохранён. Следующий шаг ждёт вас.")
-                            .font(.body).multilineTextAlignment(.center)
-                        Button("Дальше") { finishTutorialStage() }
-                            .buttonStyle(AtlasButtonStyle(primary: true))
-                            .accessibilityIdentifier("atlas-tutorial-resume-next")
-                    } else if viewModel.pathMode == .tutorial {
-                        Text(viewModel.tutorialCampaignComplete ? "Обучающая цепочка завершена." : "Миссия сохранена в прогрессе. Следующий шаг доступен на карте.")
-                            .font(.body).multilineTextAlignment(.center)
-                        Button("К списку созвездия") {
-                            onShowJourneyMap()
-                        }
+            } else if viewModel.isLevelPassed && viewModel.isGuidedTutorialStage && !viewModel.isViewingArchivedGame
+                && !viewModel.isSurrendered
+                && !revealingConstellation && !viewModel.isPreparing && !viewModel.preparationFailed {
+                AtlasModal(title: "Этап завершён") {
+                    Button("Дальше") { finishTutorialStage() }
                         .buttonStyle(AtlasButtonStyle(primary: true))
-                    } else {
-                        nonTutorialVictoryActions
-                    }
+                        .accessibilityIdentifier("atlas-tutorial-resume-next")
                 }
             }
             if viewModel.isSurrendered && !viewModel.showWinDialog
+                && (!viewModel.isViewingArchivedGame || viewModel.pathMode != .tutorial)
                 && (!viewModel.isLevelPassed || viewModel.pathMode == .tutorial)
                 && !viewModel.isPreparing && !viewModel.preparationFailed
                 && !confirmNextChapterReplacement {
@@ -250,7 +234,7 @@ struct GameScreenView: View {
                             Button("Попробовать снова") { requestRestart() }
                                 .buttonStyle(AtlasButtonStyle(primary: true))
                         }
-                        Button("К карте миссий") { onShowJourneyMap() }
+                        Button("К списку миссий") { onShowJourneyMap() }
                             .buttonStyle(AtlasButtonStyle())
                             .accessibilityIdentifier("atlas-surrendered-campaign-map")
                     } else {
@@ -307,16 +291,13 @@ struct GameScreenView: View {
             Button("Отмена", role: .cancel) {}
         } message: { Text("Слова и очки текущей партии будут сброшены.") }
         .alert("Раскрыть все слова?", isPresented: $confirmSurrender) {
-            Button(viewModel.pathMode == .tutorial && viewModel.tutorialGoalReached
-                   ? "Открыть и зачесть миссию" : "Сдаться и открыть все слова", role: .destructive) {
+            Button("Сдаться и открыть все слова", role: .destructive) {
                 viewModel.surrender()
                 showWordList = true
             }
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text(viewModel.pathMode == .tutorial && viewModel.tutorialGoalReached
-                 ? "Цель выполнена. Миссия будет зачтена, ввод слов станет недоступен."
-                 : "После сдачи ввод слов станет недоступен.")
+            Text("После сдачи ввод слов станет недоступен.")
         }
         .onChange(of: clearTransientEffectsToken) { _ in meteorToken = 0 }
         .onChange(of: viewModel.letters) { _ in
@@ -359,7 +340,8 @@ struct GameScreenView: View {
         if viewModel.isLevelPassed {
             Button("Завершить партию") {
                 viewModel.dismissVictoryPrompt()
-                dismiss()
+                if viewModel.isViewingArchivedGame { onExitArchive() }
+                else { dismiss() }
             }
             .buttonStyle(AtlasButtonStyle())
             .accessibilityIdentifier("atlas-finish-won-game")
@@ -371,25 +353,22 @@ struct GameScreenView: View {
             .buttonStyle(AtlasButtonStyle())
             .accessibilityIdentifier("atlas-terminal-word-list")
 
-        if viewModel.isViewingArchivedGame {
+        if !viewModel.isViewingArchivedGame {
             if viewModel.pathMode == .journey {
+                journeyNavigationButtons
+            } else {
+                if viewModel.canDrawAnotherBoard {
+                    Button("Новая игра · \(AtlasJourney.letterCountLabel(viewModel.letters.count))") {
+                        clearTransientEffectsToken += 1
+                        viewModel.resetGame()
+                    }
+                    .buttonStyle(AtlasButtonStyle(primary: true))
+                    .accessibilityIdentifier("atlas-next-game")
+                }
                 Button("К карте") { onShowJourneyMap() }
                     .buttonStyle(AtlasButtonStyle())
-                    .accessibilityIdentifier("atlas-journey-map")
+                    .accessibilityIdentifier("atlas-tutorial-map")
             }
-        } else if viewModel.pathMode == .journey {
-            journeyNavigationButtons
-        } else if viewModel.pathMode == .freeThree {
-            Button("К карте первых звёзд") { onShowJourneyMap() }
-                .buttonStyle(AtlasButtonStyle())
-                .accessibilityIdentifier("atlas-tutorial-map")
-            Button("Новая игра · 3 буквы") { clearTransientEffectsToken += 1; viewModel.resetGame() }
-                .buttonStyle(AtlasButtonStyle(primary: true))
-                .accessibilityIdentifier("atlas-next-game")
-        } else {
-            Button("Новая игра") { clearTransientEffectsToken += 1; viewModel.startNewGame() }
-                .buttonStyle(AtlasButtonStyle(primary: true))
-                .accessibilityIdentifier("atlas-next-game")
         }
     }
 
@@ -425,11 +404,13 @@ struct GameScreenView: View {
     private var topBar: some View {
         HStack(spacing: 0) {
             Button {
-                if viewModel.pathMode == .tutorial { onShowJourneyMap() }
+                if viewModel.isViewingArchivedGame { onExitArchive() }
+                else if viewModel.pathMode == .tutorial { onShowJourneyMap() }
                 else if viewModel.isGuidedTutorialStage { onExitTutorialToHome() }
                 else { dismiss() }
             } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                .accessibilityLabel(viewModel.pathMode == .tutorial ? "К списку миссий" : "На главную")
+                .accessibilityLabel(viewModel.isViewingArchivedGame ? "К моим словам"
+                                    : (viewModel.pathMode == .tutorial ? "К списку миссий" : "Назад"))
                 .accessibilityIdentifier("atlas-back")
             Spacer(minLength: 4)
             Text(modeTitle)
@@ -451,7 +432,7 @@ struct GameScreenView: View {
                 .accessibilityIdentifier("atlas-e2e-word-menu")
             }
 #endif
-            if !viewModel.isViewingArchivedGame {
+            if viewModel.canDrawAnotherBoard && !viewModel.hasRecordedTutorialVictory {
                 Button { requestRestart() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }
                     .accessibilityLabel("Начать заново").accessibilityIdentifier("atlas-restart")
             }
@@ -482,9 +463,11 @@ struct GameScreenView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Для этой сохранённой партии новая цель недостижима. Партия и найденные слова сохранены.")
                         .font(.caption)
-                    Button("Подобрать новый выполнимый набор") { requestRestart() }
-                        .font(.caption.weight(.semibold))
-                        .accessibilityIdentifier("atlas-unattainable-save-new-set")
+                    if viewModel.canDrawAnotherBoard {
+                        Button("Подобрать новый выполнимый набор") { requestRestart() }
+                            .font(.caption.weight(.semibold))
+                            .accessibilityIdentifier("atlas-unattainable-save-new-set")
+                    }
                 }
                 .frame(maxWidth: 500, alignment: .leading)
                 .foregroundStyle(AtlasTheme.secondary)
@@ -551,7 +534,7 @@ struct GameScreenView: View {
                 .frame(maxWidth: 500, alignment: .leading)
                 .accessibilityIdentifier("atlas-guided-five-objective")
             }
-            if viewModel.isGuidedTutorialStage {
+            if viewModel.isGuidedTutorialStage && !viewModel.isViewingArchivedGame {
                 if viewModel.tutorialGoalReached && !viewModel.showWinDialog && !viewModel.isLevelPassed
                     && viewModel.remainingValidWordCount > 0 {
                     Button("Завершить миссию") { finishTutorialStage() }
@@ -574,7 +557,7 @@ struct GameScreenView: View {
                           clearTransientEffectsToken: clearTransientEffectsToken,
                           pendingVictory: viewModel.showWinDialog,
                           guidedHintRoute: viewModel.tutorialMission == .firstStars
-                            && !viewModel.foundWords.contains("сон")
+                            && !viewModel.isViewingArchivedGame && !viewModel.foundWords.contains("сон")
                             ? "сон".compactMap { viewModel.letters.firstIndex(of: $0) } : [])
                 .frame(maxWidth: 500)
             AtlasFoundConstellations(words: viewModel.foundWords,
