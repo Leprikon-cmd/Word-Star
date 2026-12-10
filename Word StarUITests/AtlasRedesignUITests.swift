@@ -1241,6 +1241,56 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["кот"].exists)
     }
 
+    @MainActor func testLastWordCelebrationAndArchiveAchievementScreens() {
+        let app = launch(["--atlas-state", "all-words-gesture"])
+        let start = element("atlas-letter-2", in: app)
+        let end = element("atlas-letter-1", in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 40))
+        XCTAssertTrue(end.exists)
+        start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05,
+                   thenDragTo: end.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        let achieved = element("atlas-all-words-found", in: app)
+        XCTAssertTrue(achieved.waitForExistence(timeout: 10))
+        XCTAssertTrue(achieved.label.contains("4 из 4"))
+        XCTAssertFalse(element("atlas-surrender-after-win", in: app).exists,
+                        "A completed set must not offer surrender")
+        XCTAssertFalse(element("atlas-game-menu", in: app).exists,
+                        "A completed set must not expose the surrender menu")
+        capture("ws013-last-word-congratulation", app: app)
+        XCTAssertTrue(element("atlas-finish-won-game", in: app).exists)
+        app.terminate()
+
+        let archive = launch(["--atlas-state", "won-archive", "--atlas-screen", "progress"])
+        let five = element("atlas-archive-size-5", in: archive)
+        XCTAssertTrue(five.waitForExistence(timeout: 40))
+        five.tap()
+        let achievedRow = element("atlas-archive-all-words", in: archive)
+        XCTAssertTrue(achievedRow.waitForExistence(timeout: 5))
+        capture("ws013-archive-all-words-badge", app: archive)
+        archive.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-")).element(boundBy: 1).tap()
+        XCTAssertTrue(element("atlas-archive-detail-all-words", in: archive).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("atlas-archive-detail-all-words", in: archive).label.contains("Все слова найдены"))
+        archive.terminate()
+
+        let revealedArchive = launch(["--atlas-state", "won-archive-revealed", "--atlas-screen", "progress"])
+        XCTAssertTrue(element("atlas-archive-size-0", in: revealedArchive).waitForExistence(timeout: 40))
+        let rows = revealedArchive.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-"))
+        XCTAssertEqual(rows.count, 2)
+        let surrenderedID = "atlas-won-game-00000000-0000-0000-0000-000000000613"
+        let surrenderedRow = element(surrenderedID, in: revealedArchive)
+        XCTAssertTrue(surrenderedRow.label.contains("АРБУЗ"))
+        XCTAssertTrue(surrenderedRow.label.contains("Ответы раскрыты"))
+        capture("ws013-surrendered-seed-and-hidden-archive-row", app: revealedArchive)
+        surrenderedRow.tap()
+        let revealedSource = element("atlas-archive-revealed-source-word", in: revealedArchive)
+        XCTAssertTrue(revealedSource.waitForExistence(timeout: 10))
+        XCTAssertTrue(revealedSource.label.contains("АРБУЗ"))
+        XCTAssertTrue(element("atlas-archive-detail-revealed", in: revealedArchive).exists)
+        XCTAssertFalse(element("atlas-restart", in: revealedArchive).exists)
+        capture("ws013-surrendered-seed-archive-details", app: revealedArchive)
+    }
+
     @MainActor func testScoreVictoryOffersFinishOrContinueAndSurrenderKeepsTheWin() {
         let app = launch(["--atlas-state", "score-threshold"])
         XCTAssertTrue(element("atlas-play-remaining", in: app).waitForExistence(timeout: 40))

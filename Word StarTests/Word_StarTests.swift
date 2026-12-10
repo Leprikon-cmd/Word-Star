@@ -3,6 +3,138 @@ import Testing
 @testable import Word_Star
 
 struct Word_StarTests {
+    @Test func allWordsCompletionUsesNormalizedNonemptyWordSetsAndOldFullArchivesRecover() throws {
+        #expect(GameSnapshot.wordsAreComplete(found: ["КОТ", "кот ", " то ", "то"], valid: ["кот", "то"]))
+        #expect(GameSnapshot.wordsAreComplete(found: ["ёлка"], valid: ["е\u{0308}лка"]))
+        #expect(!GameSnapshot.wordsAreComplete(found: ["кот", "кот"], valid: ["кот", "то"]))
+        #expect(!GameSnapshot.wordsAreComplete(found: ["кот"], valid: ["кот", "то"]))
+        #expect(!GameSnapshot.wordsAreComplete(found: ["кот"], valid: []))
+
+        let legacy = Data(#"{"letterStrings":["к","о","т"],"foundWords":["кот","то"],"validWords":["кот","то"],"score":20,"level":1,"postWinMode":"normal","isSurrendered":false,"isLevelPassed":true,"showWinDialog":false,"victoryRegistered":true,"isLegacy":false,"activeGameID":"00000000-0000-0000-0000-000000000013"}"#.utf8)
+        let decoded = try JSONDecoder().decode(GameSnapshot.self, from: legacy)
+        #expect(decoded.hasFoundAllWordsAchievement)
+        #expect(decoded.activeGameID == UUID(uuidString: "00000000-0000-0000-0000-000000000013"))
+
+        let surrendered = GameSnapshot(letters: Array("кот"), foundWords: ["кот"], validWords: ["кот", "то"],
+                                       score: 5, level: 1, isSurrendered: true)
+        #expect(!surrendered.hasFoundAllWordsAchievement)
+    }
+
+    @Test func surrenderedArchiveRevealsKnownSeedAndMatchingMissionAnswerOnly() {
+        let seedRecord = GameSnapshot(letters: Array("карта"), foundWords: ["ка", "ар"],
+                                      validWords: ["карта", "ка", "ар"], score: 10, level: 1,
+                                      isSurrendered: true, seedWord: "карта", seedWordFound: false)
+        #expect(seedRecord.solvedSourceWord == nil)
+        #expect(seedRecord.archiveDisplaySourceWord == "карта")
+
+        let missionRecord = GameSnapshot(letters: AtlasTutorialMission.firstStars.letters,
+                                         foundWords: ["нос", "он"], validWords: ["сон", "нос", "он"],
+                                         score: 10, level: 1, isSurrendered: true,
+                                         pathMode: .tutorial, tutorialMission: .firstStars)
+        #expect(missionRecord.solvedSourceWord == nil)
+        #expect(missionRecord.archiveDisplaySourceWord == "сон")
+
+        let unknownLegacy = GameSnapshot(letters: Array("дом"), foundWords: ["до"],
+                                         validWords: ["дом", "до"], score: 5, level: 1,
+                                         isSurrendered: true)
+        #expect(unknownLegacy.archiveDisplaySourceWord == nil)
+    }
+
+    @Test @MainActor func findingLastWordArchivesOnceAndReentryDoesNotCelebrateAgain() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = GameProgressManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let stats = StatsManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000113")!
+        let old = GameSnapshot(letters: Array("кот"), foundWords: ["ок", "то"],
+                              validWords: ["кот", "ок", "то"], score: 10, level: 1,
+                              victoryRegistered: true, pathMode: .journey,
+                              chapterLetterCount: 3, activeGameID: id)
+        progress.saveProgress(old)
+        let archived = try #require(progress.wonGame(id: id))
+        let model = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                                  gameLogic: GameLogic(), progressManager: progress, statsManager: stats,
+                                  journeyProgressManager: journey, archivedSnapshot: archived)
+        model.tryAddWord("кот")
+        #expect(model.hasFoundAllValidWords)
+        #expect(model.showAllWordsCelebration)
+        #expect(progress.wonGames.count == 1)
+        #expect(progress.wonGame(id: id)?.hasFoundAllWordsAchievement == true)
+
+        let reopenedArchive = try #require(GameProgressManager(defaults: defaults).wonGame(id: id))
+        let reopened = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                                     gameLogic: GameLogic(), progressManager: GameProgressManager(defaults: defaults),
+                                     statsManager: stats, journeyProgressManager: journey,
+                                     archivedSnapshot: reopenedArchive)
+        #expect(reopened.hasFoundAllValidWords)
+        #expect(!reopened.showAllWordsCelebration)
+        #expect(reopened.archiveStatusLabel == "Все слова")
+        #expect(reopenedArchive.activeGameID == id)
+    }
+
+    @Test @MainActor func findingLastWordTogetherWithOrdinaryVictoryUsesOnlyVictoryDialog() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = GameProgressManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let id = UUID()
+        progress.saveProgress(GameSnapshot(letters: Array("кот"), foundWords: ["ок", "то"],
+                                           validWords: ["кот", "ок", "то"], score: 10, level: 1,
+                                           activeGameID: id))
+        let model = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+        model.tryAddWord("кот")
+        #expect(model.hasFoundAllValidWords)
+        #expect(model.showWinDialog)
+        #expect(!model.showAllWordsCelebration)
+        #expect(progress.wonGames.count == 1)
+        #expect(progress.wonGames[0].hasFoundAllWordsAchievement)
+        #expect(progress.wonGames[0].activeGameID == id)
+    }
+
+    @Test @MainActor func completedPartyCannotBeConvertedToSurrender() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = GameProgressManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000313")!
+        progress.saveProgress(GameSnapshot(letters: Array("кот"), foundWords: ["кот", "то", "ок", "кот "],
+                                           validWords: ["кот", "то", "ок"], score: 20, level: 1,
+                                           isLevelPassed: true, victoryRegistered: true, activeGameID: id))
+        let model = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+        #expect(model.hasFoundAllValidWords)
+        #expect(model.remainingValidWordCount == 0)
+        model.surrender()
+        #expect(!model.isSurrendered)
+        #expect(progress.wonGame(id: id)?.isSurrendered == false)
+        #expect(progress.wonGame(id: id)?.hasFoundAllWordsAchievement == true)
+    }
+
+    @Test @MainActor func surrenderAfterVictoryPreservesAnswersWithoutInventingFullSetAchievement() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = GameProgressManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000213")!
+        progress.saveProgress(GameSnapshot(letters: Array("кот"), foundWords: ["ок"],
+                                           validWords: ["кот", "ок", "то"], score: 5, level: 1,
+                                           victoryRegistered: true, activeGameID: id))
+        let archived = try #require(progress.wonGame(id: id))
+        let model = GameViewModel(dictionaryManager: dictionary, generator: LetterSetGenerator(dictionary: dictionary),
+                                  gameLogic: GameLogic(), progressManager: progress,
+                                  statsManager: StatsManager(defaults: defaults),
+                                  journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                  archivedSnapshot: archived)
+        model.surrender()
+        let surrendered = try #require(progress.wonGame(id: id))
+        #expect(surrendered.isSurrendered)
+        #expect(surrendered.foundWords == ["ок"])
+        #expect(!surrendered.hasFoundAllWordsAchievement)
+        #expect(model.archiveStatusLabel == "Ответы раскрыты")
+        #expect(!model.showAllWordsCelebration)
+    }
+
     private func supportingFiveLetterWords(for answer: String, count: Int) -> Set<String> {
         var candidates = Set<String>()
         func build(_ prefix: [Character], _ remaining: [Character]) {

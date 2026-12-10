@@ -315,6 +315,7 @@ struct GameSnapshot: Codable {
     let challengeBonusGranted: Bool?
     let tutorialGoalReached: Bool?
     let tutorialIndependentWordFound: Bool?
+    let allWordsFoundByPlayer: Bool?
     let activeGameID: UUID?
 
     init(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
@@ -325,7 +326,8 @@ struct GameSnapshot: Codable {
          chapterLetterCount: Int? = nil, seedWord: String? = nil,
          seedWordFound: Bool? = nil, tutorialMission: AtlasTutorialMission? = nil,
          challengeBonusGranted: Bool? = nil, tutorialGoalReached: Bool? = nil,
-         tutorialIndependentWordFound: Bool? = nil, activeGameID: UUID? = nil) {
+         tutorialIndependentWordFound: Bool? = nil, allWordsFoundByPlayer: Bool? = nil,
+         activeGameID: UUID? = nil) {
         self.letterStrings = letters.map(String.init)
         self.foundWords = foundWords
         self.validWords = validWords
@@ -346,7 +348,23 @@ struct GameSnapshot: Codable {
         self.challengeBonusGranted = challengeBonusGranted
         self.tutorialGoalReached = tutorialGoalReached
         self.tutorialIndependentWordFound = tutorialIndependentWordFound
+        self.allWordsFoundByPlayer = allWordsFoundByPlayer ?? Self.wordsAreComplete(found: foundWords, valid: validWords)
         self.activeGameID = activeGameID
+    }
+
+    static func normalizeWord(_ word: String) -> String {
+        word.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    static func wordsAreComplete(found: [String], valid: [String]) -> Bool {
+        let admissible = Set(valid.map(normalizeWord))
+        guard !admissible.isEmpty else { return false }
+        return admissible.isSubset(of: Set(found.map(normalizeWord)))
+    }
+
+    var hasFoundAllWordsAchievement: Bool {
+        allWordsFoundByPlayer == true || Self.wordsAreComplete(found: foundWords, valid: validWords)
     }
 
     var hasTutorialIndependentWordAfterSON: Bool {
@@ -366,6 +384,7 @@ struct GameSnapshot: Codable {
                      challengeBonusGranted: challengeBonusGranted,
                      tutorialGoalReached: tutorialGoalReached,
                      tutorialIndependentWordFound: tutorialIndependentWordFound,
+                     allWordsFoundByPlayer: allWordsFoundByPlayer,
                      activeGameID: activeGameID)
     }
 
@@ -391,6 +410,7 @@ struct GameSnapshot: Codable {
                      challengeBonusGranted: challengeBonusGranted,
                      tutorialGoalReached: tutorialGoalReached,
                      tutorialIndependentWordFound: tutorialIndependentWordFound,
+                     allWordsFoundByPlayer: allWordsFoundByPlayer,
                      activeGameID: id)
     }
 
@@ -405,6 +425,28 @@ struct GameSnapshot: Codable {
         guard let mission = tutorialMission, matchesTutorialBoard(mission) else { return nil }
         let answer = mission == .firstStars ? "сон" : mission.riddleAnswer
         return answer.flatMap { foundWords.contains($0) ? $0 : nil }
+    }
+
+    var revealedSourceWord: String? {
+        Self.revealedSourceWord(isSurrendered: isSurrendered, seedWord: seedWord,
+                                validWords: validWords, tutorialMission: tutorialMission,
+                                letters: letters)
+    }
+
+    var archiveDisplaySourceWord: String? {
+        solvedSourceWord ?? revealedSourceWord
+    }
+
+    static func revealedSourceWord(isSurrendered: Bool, seedWord: String?, validWords: [String],
+                                   tutorialMission: AtlasTutorialMission?, letters: [Character]) -> String? {
+        guard isSurrendered else { return nil }
+        let admissible = Set(validWords.map(normalizeWord))
+        if let seedWord, admissible.contains(normalizeWord(seedWord)) { return seedWord }
+        guard let tutorialMission,
+              tutorialMission.letters.sorted() == letters.sorted() else { return nil }
+        let answer = tutorialMission == .firstStars ? "сон" : tutorialMission.riddleAnswer
+        guard let answer, admissible.contains(normalizeWord(answer)) else { return nil }
+        return answer
     }
 
     var boardMaximumStars: Int {

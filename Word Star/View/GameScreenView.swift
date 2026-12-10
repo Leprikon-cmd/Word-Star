@@ -166,7 +166,7 @@ struct GameScreenView: View {
                 AtlasModal(title: viewModel.pathMode == .tutorial ? "Миссия пройдена" : (viewModel.pathMode == .journey ? "Глава пройдена" : "Уровень пройден")) {
                     if viewModel.isGuidedTutorialStage {
                         Text(viewModel.hasFoundAllValidWords
-                             ? "Все слова найдены. Положенные звёзды уже начислены."
+                             ? "Все слова найдены! Найдено \(viewModel.foundWords.count) из \(viewModel.validWords.count). Положенные звёзды уже начислены."
                              : "Цель выполнена. Можно закончить этап или продолжить на этом поле.")
                             .font(.body).multilineTextAlignment(.center)
                         if viewModel.pathMode == .guidedFive {
@@ -190,7 +190,8 @@ struct GameScreenView: View {
                             .buttonStyle(AtlasButtonStyle())
                             .accessibilityIdentifier("atlas-tutorial-continue")
                         }
-                        if viewModel.pathMode == .tutorial {
+                        if viewModel.pathMode == .tutorial && !viewModel.isSurrendered
+                            && viewModel.remainingValidWordCount > 0 {
                             Button("Открыть все слова") { confirmSurrender = true }
                                 .buttonStyle(AtlasButtonStyle())
                                 .accessibilityIdentifier("atlas-campaign-open-words")
@@ -210,6 +211,31 @@ struct GameScreenView: View {
                     Button("Дальше") { finishTutorialStage() }
                         .buttonStyle(AtlasButtonStyle(primary: true))
                         .accessibilityIdentifier("atlas-tutorial-resume-next")
+                }
+            }
+            if viewModel.showAllWordsCelebration && !viewModel.showWinDialog
+                && !revealingConstellation && !viewModel.isPreparing && !viewModel.preparationFailed {
+                AtlasModal(title: "Все слова найдены!") {
+                    Text("Найдено \(viewModel.foundWords.count) из \(viewModel.validWords.count).")
+                        .font(.body).multilineTextAlignment(.center)
+                        .accessibilityIdentifier("atlas-all-words-found")
+                    Button("Список слов") { viewModel.dismissAllWordsCelebration(); showWordList = true }
+                        .buttonStyle(AtlasButtonStyle())
+                        .accessibilityIdentifier("atlas-all-words-list")
+                    Button("Продолжить") { viewModel.dismissAllWordsCelebration() }
+                        .buttonStyle(AtlasButtonStyle(primary: true))
+                        .accessibilityIdentifier("atlas-all-words-continue")
+                    if viewModel.isViewingArchivedGame {
+                        Button("К пройденным партиям") { viewModel.dismissAllWordsCelebration(); onExitArchive() }
+                            .buttonStyle(AtlasButtonStyle())
+                    } else if viewModel.isLevelPassed {
+                        Button("Завершить партию") {
+                            viewModel.dismissAllWordsCelebration()
+                            viewModel.dismissVictoryPrompt()
+                            dismiss()
+                        }
+                        .buttonStyle(AtlasButtonStyle())
+                    }
                 }
             }
             if viewModel.isSurrendered && !viewModel.showWinDialog
@@ -317,7 +343,7 @@ struct GameScreenView: View {
 
     @ViewBuilder private var nonTutorialVictoryActions: some View {
         if viewModel.hasFoundAllValidWords {
-            Text("Все слова найдены")
+            Text("Все слова найдены! Найдено \(viewModel.foundWords.count) из \(viewModel.validWords.count).")
                 .font(.body.weight(.medium))
                 .accessibilityIdentifier("atlas-all-words-found")
         } else if viewModel.isSurrendered {
@@ -345,9 +371,11 @@ struct GameScreenView: View {
             }
             .buttonStyle(AtlasButtonStyle())
             .accessibilityIdentifier("atlas-finish-won-game")
-            Button("Сдаться / Открыть все слова", role: .destructive) { confirmSurrender = true }
-                .buttonStyle(AtlasButtonStyle())
-                .accessibilityIdentifier("atlas-surrender-after-win")
+            if !viewModel.isSurrendered && viewModel.remainingValidWordCount > 0 {
+                Button("Сдаться / Открыть все слова", role: .destructive) { confirmSurrender = true }
+                    .buttonStyle(AtlasButtonStyle())
+                    .accessibilityIdentifier("atlas-surrender-after-win")
+            }
         }
         Button("Список слов") { showWordList = true }
             .buttonStyle(AtlasButtonStyle())
@@ -436,7 +464,8 @@ struct GameScreenView: View {
                 Button { requestRestart() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }
                     .accessibilityLabel("Начать заново").accessibilityIdentifier("atlas-restart")
             }
-            if (viewModel.pathMode == .tutorial || !viewModel.isGuidedTutorialStage) && !viewModel.isSurrendered {
+            if (viewModel.pathMode == .tutorial || !viewModel.isGuidedTutorialStage)
+                && !viewModel.isSurrendered && viewModel.remainingValidWordCount > 0 {
                 Menu {
                     Button(viewModel.pathMode == .tutorial ? "Открыть все слова" : "Сдаться / Открыть все слова",
                            role: .destructive) { confirmSurrender = true }
@@ -451,6 +480,20 @@ struct GameScreenView: View {
     private func gameContent(size: CGSize) -> some View {
         VStack(spacing: 8) {
             topBar
+            if let archiveStatus = viewModel.archiveStatusLabel {
+                Text(archiveStatus)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AtlasTheme.gold)
+                    .accessibilityLabel(archiveStatus == "Все слова" ? "Все слова найдены" : archiveStatus)
+                    .accessibilityIdentifier(archiveStatus == "Все слова" ? "atlas-archive-detail-all-words" : "atlas-archive-detail-revealed")
+            }
+            if let revealedSourceWord = viewModel.archiveRevealedSourceWord {
+                Text("Исходное слово: \(revealedSourceWord.uppercased())")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AtlasTheme.gold)
+                    .accessibilityLabel("Исходное слово раскрыто: \(revealedSourceWord.uppercased())")
+                    .accessibilityIdentifier("atlas-archive-revealed-source-word")
+            }
         HStack(spacing: 12) {
                 wordListButton
                 Spacer(minLength: 8)
