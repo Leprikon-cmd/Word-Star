@@ -24,6 +24,7 @@ final class GameViewModel: ObservableObject {
     @Published var isLevelPassed = false
     @Published var postWinMode: PostWinMode = .normal
     @Published var isSurrendered = false
+    @Published private(set) var showAllWordsCelebration = false
     @Published private(set) var gestureTraces: [AtlasGestureTrace] = []
     @Published private(set) var seedWord: String?
     @Published private(set) var seedWordFound = false
@@ -38,6 +39,7 @@ final class GameViewModel: ObservableObject {
     private let journeyProgressManager: JourneyProgressManager
     private let tutorialProgressManager: TutorialProgressManager
     private var victoryRegistered = false
+    private var allWordsAchievementEarned = false
     private var activeGameID = UUID()
     private var archivedGameID: UUID?
     private(set) var challengeBonusGranted = false
@@ -88,6 +90,7 @@ final class GameViewModel: ObservableObject {
             level = saved.level
             postWinMode = saved.postWinMode
             isSurrendered = saved.isSurrendered
+            allWordsAchievementEarned = saved.hasFoundAllWordsAchievement
             gestureTraces = saved.gestureTraces ?? []
             seedWord = saved.seedWord
             seedWordFound = saved.seedWord.map {
@@ -285,6 +288,8 @@ final class GameViewModel: ObservableObject {
         result = ""
         showWinDialog = false
         tutorialIndependentWordFound = false
+        allWordsAchievementEarned = false
+        showAllWordsCelebration = false
         isSurrendered = false
         postWinMode = newMode
         isLevelPassed = false
@@ -309,6 +314,7 @@ final class GameViewModel: ObservableObject {
 
     func continueAfterVictory() {
         guard pathMode != .tutorial, !isSurrendered, remainingValidWordCount > 0 else { return }
+        showAllWordsCelebration = false
         postWinMode = .normal
         showWinDialog = false
         saveProgress()
@@ -316,6 +322,7 @@ final class GameViewModel: ObservableObject {
 
     func dismissVictoryPrompt() {
         guard victoryRegistered else { return }
+        showAllWordsCelebration = false
         showWinDialog = false
         saveProgress()
     }
@@ -359,13 +366,17 @@ final class GameViewModel: ObservableObject {
     }
 
     func surrender() {
-        guard !isSurrendered else { return }
+        guard !isSurrendered, remainingValidWordCount > 0 else { return }
         if pathMode == .tutorial {
             if !victoryRegistered { registerTutorialVictory() }
             showWinDialog = false
         }
         isSurrendered = true
         saveProgress()
+    }
+
+    func dismissAllWordsCelebration() {
+        showAllWordsCelebration = false
     }
 
     func confirmWinDialog() {
@@ -387,6 +398,7 @@ final class GameViewModel: ObservableObject {
                                     challengeBonusGranted: challengeBonusGranted,
                                     tutorialGoalReached: tutorialGoalReached,
                                     tutorialIndependentWordFound: tutorialIndependentWordFound,
+                                    allWordsFoundByPlayer: allWordsAchievementEarned,
                                     activeGameID: activeGameID)
         let wasOpen = pathMode == .tutorial && tutorialProgressManager.openMission == tutorialMission
         let confirmed = pathMode == .tutorial && victoryRegistered
@@ -479,6 +491,7 @@ final class GameViewModel: ObservableObject {
         if gameLogic.isValidWord(word), !foundWords.contains(word) {
             let tutorialGoalWasReached = tutorialGoalReached
             let demonstrationWasAlreadyFound = foundWords.contains("сон")
+            let hadAllWordsBeforeAdding = allWordsAchievementEarned
             foundWords.append(word)
             if pathMode == .tutorial, tutorialMission == .firstStars,
                demonstrationWasAlreadyFound, word != "сон" {
@@ -501,10 +514,13 @@ final class GameViewModel: ObservableObject {
             }
 
             if hasFoundAllValidWords {
+                allWordsAchievementEarned = true
+                if !hadAllWordsBeforeAdding { showAllWordsCelebration = true }
                 if pathMode != .tutorial { awardFullSetBonusIfComplete() }
             }
             checkLevelCompletion(tutorialGoalWasReached: tutorialGoalWasReached)
             if !isViewingArchivedGame && isGuidedTutorialStage && hasFoundAllValidWords && tutorialGoalReached { showWinDialog = true }
+            if showWinDialog { showAllWordsCelebration = false }
             saveProgress()
         } else {
             result = "❌"
@@ -642,10 +658,22 @@ final class GameViewModel: ObservableObject {
     }
 
     var remainingValidWordCount: Int {
-        Set(validWords).subtracting(Set(foundWords)).count
+        Set(validWords.map(GameSnapshot.normalizeWord))
+            .subtracting(Set(foundWords.map(GameSnapshot.normalizeWord))).count
     }
     var hasFoundAllValidWords: Bool {
-        !validWords.isEmpty && remainingValidWordCount == 0
+        GameSnapshot.wordsAreComplete(found: foundWords, valid: validWords)
+    }
+    var archiveRevealedSourceWord: String? {
+        guard isViewingArchivedGame else { return nil }
+        return GameSnapshot.revealedSourceWord(isSurrendered: isSurrendered, seedWord: seedWord,
+                                              validWords: validWords, tutorialMission: tutorialMission,
+                                              letters: letters)
+    }
+    var archiveStatusLabel: String? {
+        guard isViewingArchivedGame else { return nil }
+        if isSurrendered { return "Ответы раскрыты" }
+        return allWordsAchievementEarned ? "Все слова" : nil
     }
 
     private static func sortedWords<S: Sequence>(_ words: S) -> [String] where S.Element == String {

@@ -10,7 +10,7 @@ struct WonGamesView: View {
         progressManager.wonGames
             .filter { selectedSize == 0 || $0.letters.count == selectedSize }
             .sorted { lhs, rhs in
-                switch (lhs.solvedSourceWord, rhs.solvedSourceWord) {
+                switch (lhs.archiveDisplaySourceWord, rhs.archiveDisplaySourceWord) {
                 case let (left?, right?) where left != right:
                     return left.localizedStandardCompare(right) == .orderedAscending
                 case (_?, nil): return true
@@ -66,21 +66,30 @@ struct WonGamesView: View {
 
     private func row(_ game: GameSnapshot, id: UUID) -> some View {
         let length = game.letters.count
-        let title = game.solvedSourceWord?.uppercased()
+        let title = game.archiveDisplaySourceWord?.uppercased()
         let score = "\(game.score) из \(game.boardMaximumStars)"
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
             : AnyLayout(HStackLayout(spacing: 8))
         return Button { onOpen(id) } label: {
             HStack(spacing: 8) {
                 layout {
-                    Text(String(repeating: "✦", count: length))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(AtlasTheme.gold)
-                        .accessibilityHidden(true)
+                    if title == nil {
+                        Text(String(repeating: "✦", count: length))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(AtlasTheme.gold)
+                            .accessibilityHidden(true)
+                    }
                     if let title {
                         Text(title).font(.custom("CormorantGaramond-Regular", size: 21, relativeTo: .body))
                             .fixedSize(horizontal: false, vertical: true)
                             .layoutPriority(1)
+                    }
+                    if game.isSurrendered || game.hasFoundAllWordsAchievement {
+                        Text(game.isSurrendered ? "Ответы раскрыты" : "✦ Все слова")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AtlasTheme.gold)
+                            .accessibilityLabel(game.isSurrendered ? "Ответы раскрыты" : "Все слова найдены")
+                            .accessibilityIdentifier(game.isSurrendered ? "atlas-archive-revealed" : "atlas-archive-all-words")
                     }
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     Text(score).font(.subheadline.monospacedDigit())
@@ -96,7 +105,7 @@ struct WonGamesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("atlas-won-game-\(id.uuidString)")
-        .accessibilityLabel("\(AtlasJourney.letterCountLabel(length)), \(title.map { "\($0), " } ?? "")\(score) очков")
+        .accessibilityLabel("\(AtlasJourney.letterCountLabel(length)), \(title.map { "\($0), " } ?? "")\(game.isSurrendered ? "Ответы раскрыты, " : (game.hasFoundAllWordsAchievement ? "Все слова найдены, " : ""))\(score) очков")
         .accessibilityHint(game.isSurrendered ? "Открывает раскрытые ответы" : "Открывает сохранённую партию")
     }
 

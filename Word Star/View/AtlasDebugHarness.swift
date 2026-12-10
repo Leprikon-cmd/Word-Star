@@ -46,6 +46,12 @@ struct AtlasDebugHarness: View {
         if state == "ui-five-traces" {
             letters = Array("сосна")
             words = ["сон", "нос", "сосна", "сос", "насос"]
+        } else if state == "all-words-gesture" {
+            letters = Array("дом")
+            words = ["до", "од", "ом", "мо"]
+        } else if state == "all-words-victory" {
+            letters = Array("карта")
+            words = ["ка", "ар", "кар"]
         } else if state == "score-threshold" {
             letters = Array("карта")
             words = ["карта", "кат", "кар", "ка", "ар", "так"]
@@ -95,6 +101,8 @@ struct AtlasDebugHarness: View {
         let foundWords: [String]
         switch state {
         case "ui-five-traces": foundWords = ["сон", "нос", "сосна"]
+        case "all-words-gesture": foundWords = ["до", "од", "ом"]
+        case "all-words-victory": foundWords = ["ка", "ар"]
         case "score-threshold": foundWords = ["ка", "ар"]
         case "progress", "repeat": foundWords = ["дуб"]
         case "unattainable-seven": foundWords = ["дер"]
@@ -155,11 +163,12 @@ struct AtlasDebugHarness: View {
         }
         if !arguments.contains("--atlas-no-save") {
             progress.saveProgress(letters: letters, foundWords: foundWords, validWords: words,
-                                  score: state == "tutorial-first-goal" ? 10
+                                  score: state == "all-words-gesture" ? 15
+                                    : (state == "tutorial-first-goal" || state == "all-words-victory" ? 10
                                     : (state == "guided-five-goal" ? 15
                                     : (state == "guided-five-full" ? 95
                                     : ((state == "score-threshold" || state == "unattainable-seven") ? GameViewModel.ordinaryVictoryScore
-                                    : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0))))), level: 1,
+                                    : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0)))))), level: 1,
                                   postWinMode: state == "challenge" ? .challenge : .normal,
                                   isSurrendered: state == "surrendered" || state == "journey-surrendered",
                                   isLevelPassed: state == "modes" || state == "journey-full" || state == "journey-partial" || state == "score-threshold",
@@ -200,6 +209,20 @@ struct AtlasDebugHarness: View {
                                       victoryRegistered: true, seedWord: seedWord,
                                       seedWordFound: seedFound)
             }
+        }
+        if state == "won-archive-revealed" {
+            progress.saveProgress(GameSnapshot(letters: Array("арбуз"), foundWords: ["ар", "аз"],
+                                               validWords: ["арбуз", "ар", "бар", "аз", "ра"],
+                                               score: 40, level: 1, isSurrendered: true,
+                                               isLevelPassed: true, victoryRegistered: true,
+                                               seedWord: "арбуз", seedWordFound: false,
+                                               activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000613")))
+            progress.saveProgress(GameSnapshot(letters: Array("сосна"), foundWords: ["сон", "нос"],
+                                               validWords: ["сосна", "сон", "нос", "сос", "нас"],
+                                               score: 25, level: 1, isLevelPassed: true,
+                                               victoryRegistered: true, seedWord: "сосна",
+                                               seedWordFound: false,
+                                               activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000614")))
         }
 
         let selectedCampaignMission = value("--atlas-campaign-mission").flatMap(Int.init)
@@ -262,7 +285,7 @@ struct AtlasDebugHarness: View {
             initialPath = []
         case "map":
             initialPath = [.journey]
-        case "progress", "won-archive":
+        case "progress", "won-archive", "won-archive-revealed":
             initialPath = [.wonGames]
         default:
             initialPath = [.game(forceNewGame: false)]
