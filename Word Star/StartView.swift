@@ -108,6 +108,7 @@ private struct AtlasContinueButtonStyle: ButtonStyle {
 struct TutorialMapView: View {
     private let progressManager: GameProgressManager
     @StateObject private var progress: TutorialProgressManager
+    @State private var selectedMissionChapter: Int?
     @Environment(\.dismiss) private var dismiss
     var onNavigate: (Screen) -> Void
     var onBack: (() -> Void)?
@@ -128,48 +129,18 @@ struct TutorialMapView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Button {
-                        if let onBack { onBack() } else { dismiss() }
-                    } label: { Label("Назад", systemImage: "chevron.left") }
+                        if selectedMissionChapter != nil {
+                            selectedMissionChapter = nil
+                        } else if let onBack { onBack() } else { dismiss() }
+                    } label: {
+                        Label(selectedMissionChapter == nil ? "Назад" : "К созвездиям", systemImage: "chevron.left")
+                    }
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("atlas-tutorial-back")
-                    Text("Путь созвездий")
-                        .font(.custom("CormorantGaramond-Regular", size: 40, relativeTo: .largeTitle))
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("atlas-campaign-title")
-                    Text("\(progress.completedMissions.count) из 35 миссий · 3, 5, 7 и 9 букв")
-                        .font(.subheadline).tracking(1.2).foregroundStyle(AtlasTheme.secondary)
-                    Text("Решайте загадки и выполняйте обычную цель главы. Основные ответы и дополнительные находки отмечены в списке слов.")
-                        .font(.caption).foregroundStyle(AtlasTheme.secondary)
-                    if progress.completedMissions.count >= 5 {
-                        AtlasJourneyConstellation(color: AtlasTheme.gold, isWarm: true)
-                            .frame(width: 96, height: 88)
-                            .accessibilityLabel("Первое созвездие собрано")
-                            .accessibilityIdentifier("atlas-tutorial-constellation-complete")
-                    }
-                    Button("Прежние главы") { onNavigate(.journey) }
-                        .buttonStyle(AtlasButtonStyle())
-                        .accessibilityIdentifier("atlas-legacy-journey")
-                    if progress.phase == .fiveLetterIntro {
-                        Button("Продолжить вводную партию на пяти буквах") { onNavigate(.guidedFiveGame) }
-                            .buttonStyle(AtlasButtonStyle())
-                    }
-                    if progress.isFreeFlightUnlocked {
-                        let freeThreeSave = progressManager.loadProgress(pathMode: .freeThree)
-                        Button { onNavigate(.freeThreeGame) } label: {
-                            Label(freeThreeSave?.isLevelPassed == false ? "Продолжить свободный полёт · 3 буквы" : "Свободный полёт · 3 буквы", systemImage: "sparkles")
-                                .frame(maxWidth: .infinity, minHeight: 52)
-                        }
-                        .buttonStyle(AtlasButtonStyle(primary: true))
-                        .accessibilityIdentifier("atlas-tutorial-free-flight")
-                    }
-                    ForEach(Array(AtlasJourney.chapterCounts.enumerated()), id: \.element) { index, count in
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("\(AtlasJourney.chapterTitle(count)) · \(AtlasJourney.letterCountLabel(count))")
-                                .font(.title2.weight(.medium))
-                            ForEach(AtlasTutorialMission.allCases.filter { $0.chapterIndex == index + 1 }, id: \.rawValue) { mission in
-                                missionCard(mission)
-                            }
-                        }
+                    if let selectedMissionChapter {
+                        campaignMissionList(selectedMissionChapter)
+                    } else {
+                        campaignChapterPicker
                     }
                 }
                 .padding(24)
@@ -180,6 +151,62 @@ struct TutorialMapView: View {
         .foregroundStyle(AtlasTheme.ivory)
         .tint(AtlasTheme.ivory)
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder private var campaignChapterPicker: some View {
+        Text("Путь созвездий")
+            .font(.custom("CormorantGaramond-Regular", size: 40, relativeTo: .largeTitle))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("atlas-campaign-title")
+        Text("\(progress.completedMissions.count) из 35 миссий · 3, 5, 7 и 9 букв")
+            .font(.subheadline).tracking(1.2).foregroundStyle(AtlasTheme.secondary)
+        Text("Выберите созвездие, чтобы открыть его список миссий.")
+            .font(.caption).foregroundStyle(AtlasTheme.secondary)
+        if progress.completedMissions.count >= 5 {
+            AtlasJourneyConstellation(color: AtlasTheme.gold, isWarm: true)
+                .frame(width: 96, height: 88)
+                .accessibilityLabel("Первое созвездие собрано")
+                .accessibilityIdentifier("atlas-tutorial-constellation-complete")
+        }
+        ForEach(Array(AtlasJourney.chapterCounts.enumerated()), id: \.element) { index, count in
+            let chapter = index + 1
+            let missions = AtlasJourney.campaignMissions(inChapter: chapter)
+            let done = missions.filter { progress.completedMissions.contains($0.rawValue) }.count
+            Button { selectedMissionChapter = chapter } label: {
+                HStack(spacing: 14) {
+                    AtlasJourneyConstellation(color: done == missions.count ? AtlasTheme.gold : AtlasTheme.ivory,
+                                               isWarm: done == missions.count)
+                        .frame(width: 62, height: 62)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(AtlasJourney.chapterTitle(count)).font(.title3.weight(.medium))
+                        Text("\(AtlasJourney.letterCountLabel(count)) · \(done)/\(missions.count) миссий")
+                            .font(.caption.weight(.medium)).foregroundStyle(AtlasTheme.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(AtlasTheme.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
+                .background(AtlasTheme.night.opacity(0.72), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(AtlasTheme.ivory.opacity(0.2), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("atlas-tutorial-chapter-\(chapter)")
+            .accessibilityLabel("\(AtlasJourney.chapterTitle(count)), \(done) из \(missions.count) миссий")
+        }
+    }
+
+    @ViewBuilder private func campaignMissionList(_ chapter: Int) -> some View {
+        let count = AtlasJourney.chapterCounts[chapter - 1]
+        Text(AtlasJourney.chapterTitle(count))
+            .font(.custom("CormorantGaramond-Regular", size: 38, relativeTo: .largeTitle))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("atlas-mission-list-title")
+        Text("\(AtlasJourney.letterCountLabel(count)) · \(AtlasJourney.campaignMissions(inChapter: chapter).count) миссий")
+            .font(.subheadline).tracking(1.1).foregroundStyle(AtlasTheme.secondary)
+        ForEach(AtlasJourney.campaignMissions(inChapter: chapter), id: \.rawValue) { mission in
+            missionCard(mission)
+        }
     }
 
     @ViewBuilder private func missionCard(_ mission: AtlasTutorialMission) -> some View {
@@ -221,6 +248,7 @@ struct TutorialMapView: View {
         .background(AtlasTheme.night.opacity(0.72), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(AtlasTheme.ivory.opacity(0.2), lineWidth: 1))
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("atlas-mission-card-\(mission.rawValue)")
     }
 
     private func missionTitle(_ mission: AtlasTutorialMission) -> String {
@@ -539,7 +567,7 @@ struct JourneyMapView: View {
                     .font(.body).frame(minHeight: 44)
             } else {
                 Label {
-                    Text("Откроется после предыдущей главы. Найдите нужное число слов и одно длинное слово.")
+                    Text("Откроется после победы в предыдущей главе. Выполните цель главы.")
                         .accessibilityIdentifier("atlas-journey-locked-\(count)")
                 } icon: {
                     Image(systemName: "lock.fill").accessibilityHidden(true)
@@ -563,7 +591,7 @@ struct JourneyMapView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(AtlasJourney.letterCountLabel(count))
                         .font(.subheadline).tracking(1.5).foregroundStyle(AtlasTheme.secondary)
-                    Text("Найдите \(count) разных слов от двух букв и хотя бы одно слово длиной не короче \(count) букв.")
+                    Text("Найдите не меньше \(count) разных слов и наберите порог главы.")
                         .font(.body).fixedSize(horizontal: false, vertical: true)
                     if !isOpen {
                         Label("Откроется после победы в предыдущей главе.", systemImage: "lock.fill")
@@ -614,7 +642,7 @@ struct JourneyMapView: View {
 
     private func chapterAccessibilityLabel(count: Int, isOpen: Bool) -> String {
         if isOpen { return "\(AtlasJourney.chapterTitle(count)), \(AtlasJourney.letterCountLabel(count)). Условия и новый набор." }
-        return "\(AtlasJourney.chapterTitle(count)), закрыта. Откроется после победы в предыдущей главе. Требование: найти \(count) разных слов от двух букв и хотя бы одно длиной от \(count) букв."
+        return "\(AtlasJourney.chapterTitle(count)), закрыта. Откроется после победы в предыдущей главе. Требование: не меньше \(count) разных слов и порог главы."
     }
 
     private func handleChapterSheetDismissal() {
@@ -757,8 +785,8 @@ struct AtlasRulesView: View {
             VStack(alignment: .leading, spacing: 22) {
                 section("Составляйте слова", "Проведите пальцем по буквам, не отпуская экран. Повторно выбрать букву можно, если отвести палец от её зоны и вернуться к ней. Принимаются слова из набора текущего уровня.")
                 section("Список слов", "Откройте список кнопкой в верхней части игрового экрана. Найденные слова видны, остальные ответы скрыты. После сдачи раскрывается весь список. Нажмите на открытое слово, чтобы прочитать статью из выбранных словарей.")
-                section("Свободная игра", "Нужно найти не менее пяти разных слов длиной от двух букв. Среди них должно быть хотя бы одно слово длиной от пяти букв.")
-                section("Путь созвездий", "На карте четыре главы и 35 миссий. Первая знакомит с жестом. Дальше для перехода нужны и ответ на загадку, и обычная цель главы. Список отмечает основные ответы и дополнительные находки.")
+                section("Свободная игра", "Для победы на поле из 7 букв нужно набрать 200 ★ и найти не меньше 7 разных допустимых слов. На поле из 9 букв — 350 ★ и 9 слов. Для 3 и 5 букв действует показанный порог уровня.")
+                section("Путь созвездий", "На карте четыре созвездия и 35 миссий. Первое знакомит с жестом. Дальше нужны ответ на загадку, нужное число разных слов и умеренная цель по звёздам: 20, 35, 55 или 75 ★ для 3, 5, 7 и 9 букв.")
                 section("Очки", "За слово из 2–3 букв начисляется 5 очков, за 4 буквы — 10, за 5 — 20, за 6 — 30, за 7 — 50. За каждую следующую букву после семи начисляется ещё 10 очков. В свободной игре и прежних главах полный набор даёт ещё 5 очков за каждое допустимое слово.")
                 section("После победы", "Если остались допустимые слова, можно доиграть партию и получить обычные очки за новые ответы. Когда найдены все слова, бонус полного набора начисляется один раз. Команда «Сдаюсь» раскрывает ответы и отключает ввод; статьи слов доступны из списка.")
             }

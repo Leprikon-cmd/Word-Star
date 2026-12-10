@@ -9,6 +9,12 @@ import SwiftUI
 
 @main
 struct Word_StarApp: App {
+    init() {
+        #if DEBUG
+        _ = AtlasDebugCampaignReset.applyIfRequested(arguments: ProcessInfo.processInfo.arguments)
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
