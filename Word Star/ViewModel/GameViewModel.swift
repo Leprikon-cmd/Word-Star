@@ -63,6 +63,7 @@ final class GameViewModel: ObservableObject {
          tutorialMission: AtlasTutorialMission? = nil,
          freeLetterCount: Int? = nil,
          guidedFiveIntroduction: Bool = false,
+         resumeLegacyFreeThree: Bool = false,
          archivedSnapshot: GameSnapshot? = nil) {
         self.dictionaryManager = dictionaryManager
         self.gameLogic = gameLogic
@@ -72,8 +73,8 @@ final class GameViewModel: ObservableObject {
         self.tutorialProgressManager = tutorialProgressManager
         archivedGameID = archivedSnapshot?.activeGameID
         self.requestedPathMode = guidedFiveIntroduction ? .guidedFive
-            : (tutorialMission != nil ? .tutorial : (freeLetterCount == 3 ? .freeThree : (journeyChapterLetterCount == nil ? .free : .journey)))
-        self.requestedChapterCount = journeyChapterLetterCount ?? (tutorialMission == nil ? freeLetterCount : nil)
+            : (tutorialMission != nil ? .tutorial : (resumeLegacyFreeThree ? .freeThree : (journeyChapterLetterCount == nil ? .free : .journey)))
+        self.requestedChapterCount = journeyChapterLetterCount ?? (resumeLegacyFreeThree ? 3 : freeLetterCount)
         self.requestedTutorialMission = tutorialMission
 
         let savedProgress = archivedSnapshot
@@ -93,7 +94,7 @@ final class GameViewModel: ObservableObject {
                 saved.foundWords.contains($0) || (saved.seedWordFound ?? false)
             } ?? false
             isLevelPassed = saved.isLevelPassed
-            showWinDialog = saved.showWinDialog
+            showWinDialog = saved.showWinDialog && !(isViewingArchivedGame && saved.pathMode == .tutorial)
             victoryRegistered = saved.victoryRegistered
             challengeBonusGranted = saved.challengeBonusGranted ?? false
             tutorialIndependentWordFound = saved.hasTutorialIndependentWordAfterSON
@@ -120,9 +121,10 @@ final class GameViewModel: ObservableObject {
             requestedPathMode = pathMode
             requestedChapterCount = chapterLetterCount
             requestedPostWinMode = postWinMode
-            let correctedLetters = Self.correctedSavedLayout(saved: saved)
+            let keepCampaignLayout = pathMode == .tutorial && (isViewingArchivedGame || hasRecordedTutorialVictory)
+            let correctedLetters = keepCampaignLayout ? nil : Self.correctedSavedLayout(saved: saved)
             if let correctedLetters { letters = correctedLetters }
-            if isGuidedTutorialStage && !tutorialGoalReached && !hasRecordedTutorialVictory {
+            if !isViewingArchivedGame && isGuidedTutorialStage && !tutorialGoalReached && !hasRecordedTutorialVictory {
                 // The saved flags describe presentation, not proof of a win.
                 // Keep the words and stars and evaluate the current objective.
                 showWinDialog = false
@@ -136,7 +138,7 @@ final class GameViewModel: ObservableObject {
                 isLevelPassed = true
             }
 
-            if saved.isLegacy {
+            if !isViewingArchivedGame && saved.isLegacy {
                 // Preserve the established migration result for old snapshots
                 // that lack enough metadata to calculate a safe new threshold.
                 let completed = hasAttainableVictoryThreshold
@@ -144,7 +146,7 @@ final class GameViewModel: ObservableObject {
                 isLevelPassed = completed
                 victoryRegistered = completed
                 saveProgress()
-            } else if pathMode != .tutorial, pathMode != .guidedFive,
+            } else if !isViewingArchivedGame, pathMode != .tutorial, pathMode != .guidedFive,
                       !isSurrendered, !victoryRegistered, meetsCompletionCondition() {
                 checkLevelCompletion(tutorialGoalWasReached: false)
                 saveProgress()
@@ -222,8 +224,7 @@ final class GameViewModel: ObservableObject {
     }
 
     @MainActor func resetGame() {
-        let resetLetterCount = pathMode == .freeThree ? letters.count
-            : (pathMode == .free && (letters.count == 7 || letters.count == 9) ? letters.count : chapterLetterCount)
+        let resetLetterCount = pathMode == .free || pathMode == .freeThree ? letters.count : chapterLetterCount
         requestNewSet(pathMode: pathMode, chapterCount: resetLetterCount, postWinMode: postWinMode,
                       tutorialMission: tutorialMission)
     }
@@ -321,45 +322,47 @@ final class GameViewModel: ObservableObject {
     }
 
     func continueTutorialAfterGoal() {
-        guard isGuidedTutorialStage, tutorialGoalReached, remainingValidWordCount > 0 else { return }
+        guard isGuidedTutorialStage, !isViewingArchivedGame, tutorialGoalReached, remainingValidWordCount > 0 else { return }
         showWinDialog = false
         saveProgress()
     }
 
     var hasRecordedTutorialVictory: Bool {
         guard pathMode == .tutorial, let tutorialMission else { return false }
-        return victoryRegistered && tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue)
+        return victoryRegistered && (isViewingArchivedGame
+            || tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue))
+    }
+
+    var canDrawAnotherBoard: Bool {
+        !isViewingArchivedGame && ((pathMode != .free && pathMode != .freeThree)
+            || tutorialProgressManager.isFreeFlightUnlocked(letterCount: letters.count))
     }
 
     func finishTutorialStage() {
-        guard isGuidedTutorialStage, !isSurrendered, tutorialGoalReached else { return }
+        guard isGuidedTutorialStage, !isViewingArchivedGame, !isSurrendered, tutorialGoalReached else { return }
         if pathMode == .tutorial {
-            guard recordTutorialVictory() else { return }
+            guard victoryRegistered || registerTutorialVictory() else { return }
         } else {
             tutorialProgressManager.finishFiveLetterIntroduction()
-            isLevelPassed = true
             victoryRegistered = true
         }
+        isLevelPassed = true
         showWinDialog = false
         saveProgress()
     }
 
-    private func recordTutorialVictory() -> Bool {
-        guard let tutorialMission else { return false }
-        tutorialProgressManager.finishLesson(tutorialMission)
-        guard tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue) else { return false }
-        isLevelPassed = true
+    @discardableResult
+    private func registerTutorialVictory() -> Bool {
+        guard !isViewingArchivedGame, !isSurrendered, tutorialGoalReached,
+              let tutorialMission, tutorialProgressManager.openMission == tutorialMission else { return false }
         victoryRegistered = true
-        if [5, 15, 25].contains(tutorialMission.rawValue) {
-            journeyProgressManager.unlockNext(after: tutorialMission.chapterLetterCount)
-        }
         return true
     }
 
     func surrender() {
         guard !isSurrendered else { return }
         if pathMode == .tutorial {
-            if tutorialGoalReached { _ = recordTutorialVictory() }
+            if !victoryRegistered { registerTutorialVictory() }
             showWinDialog = false
         }
         isSurrendered = true
@@ -387,6 +390,17 @@ final class GameViewModel: ObservableObject {
                                     tutorialIndependentWordFound: tutorialIndependentWordFound,
                                     activeGameID: activeGameID)
         progressManager.saveProgress(snapshot, archivedGameID: archivedGameID)
+        guard !isViewingArchivedGame, pathMode == .tutorial, victoryRegistered,
+              let tutorialMission else { return }
+        let wasOpen = tutorialProgressManager.openMission == tutorialMission
+        guard hasRecordedTutorialVictory || (wasOpen && tutorialGoalReached) else { return }
+        progressManager.archiveCampaignWin(snapshot)
+        if wasOpen {
+            tutorialProgressManager.finishLesson(tutorialMission)
+            if [5, 15, 25].contains(tutorialMission.rawValue) {
+                journeyProgressManager.unlockNext(after: tutorialMission.chapterLetterCount)
+            }
+        }
     }
 
     func recordGestureTrace(_ trace: AtlasGestureTrace) {
@@ -408,8 +422,12 @@ final class GameViewModel: ObservableObject {
     }
 
     private func checkLevelCompletion(tutorialGoalWasReached: Bool) {
+        guard !isViewingArchivedGame else { return }
         if isGuidedTutorialStage {
-            if !tutorialGoalWasReached && tutorialGoalReached { showWinDialog = true }
+            if !tutorialGoalWasReached && tutorialGoalReached {
+                if pathMode == .tutorial { registerTutorialVictory() }
+                showWinDialog = true
+            }
             return
         }
         guard meetsCompletionCondition(), !victoryRegistered else { return }
@@ -452,8 +470,8 @@ final class GameViewModel: ObservableObject {
     var isViewingArchivedGame: Bool { archivedGameID != nil }
 
     func tryAddWord(_ word: String) {
-        guard !isSurrendered, pathMode != .tutorial || !isLevelPassed else { return }
-        if pathMode == .tutorial, tutorialMission == .firstStars,
+        guard !isSurrendered, pathMode != .tutorial || !isLevelPassed || isViewingArchivedGame else { return }
+        if pathMode == .tutorial, tutorialMission == .firstStars, !isViewingArchivedGame,
            !foundWords.contains("сон"), word != "сон" {
             // The first move is a demonstration. Do not let a shorter valid word
             // advance the score, found-word list or the authored objective first.
@@ -489,7 +507,7 @@ final class GameViewModel: ObservableObject {
                 if pathMode != .tutorial { awardFullSetBonusIfComplete() }
             }
             checkLevelCompletion(tutorialGoalWasReached: tutorialGoalWasReached)
-            if isGuidedTutorialStage && hasFoundAllValidWords && tutorialGoalReached { showWinDialog = true }
+            if !isViewingArchivedGame && isGuidedTutorialStage && hasFoundAllValidWords && tutorialGoalReached { showWinDialog = true }
             saveProgress()
         } else {
             result = "❌"
@@ -580,22 +598,14 @@ final class GameViewModel: ObservableObject {
         return "Слова: \(min(found.intersection(validWords).count, goalWords))/\(goalWords) · \(min(stars, goalStars))/\(goalStars) ★ · загадка \(riddle)"
     }
 
-    var tutorialCampaignComplete: Bool { tutorialProgressManager.phase == .complete }
-
     var tutorialGoalReached: Bool {
         if pathMode == .guidedFive {
             return score >= AtlasFiveLetterIntroduction.requiredStars
                 && foundWords.contains { $0.count >= AtlasFiveLetterIntroduction.requiredLongWordLength }
         }
         guard let mission = tutorialMission else { return false }
-        let found = Set(foundWords)
-        if mission == .firstStars {
-            return score >= 10 && tutorialIndependentWordFound && mission.coreWords.isSubset(of: found)
-        }
-        guard let answer = mission.riddleAnswer, found.contains(answer) else { return false }
-        let validFound = found.intersection(validWords)
-        return validFound.count >= AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
-            && campaignBaseFoundScore >= AtlasJourney.campaignStarGoal(mission.chapterLetterCount)
+        return mission.meetsGoal(foundWords: foundWords, validWords: validWords, score: score,
+                                 independentWordFound: tutorialIndependentWordFound)
     }
 
     private var campaignBaseFoundScore: Int {

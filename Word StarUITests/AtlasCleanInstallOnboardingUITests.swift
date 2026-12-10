@@ -154,29 +154,35 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         waitForExpectations(timeout: timeout)
     }
 
-    @MainActor private func finishCurrentStage(in app: XCUIApplication,
-                                               nextTitle: String? = nil,
-                                               nextElementID: String? = nil,
-                                               doubleTap: Bool = false) {
+    @MainActor private func finishCurrentStage(in app: XCUIApplication, doubleTap: Bool = false) {
         let action = app.buttons.matching(NSPredicate(format: "identifier IN %@", [
             "atlas-tutorial-finish", "atlas-tutorial-next", "atlas-finish-tutorial-stage"
         ])).firstMatch
         XCTAssertTrue(action.waitForExistence(timeout: 10), "No explicit finish/next action appeared")
         XCTAssertTrue(action.isHittable, "Finish action is covered by another screen")
-        if doubleTap {
-            action.doubleTap()
-        } else {
-            action.tap()
+        if doubleTap { action.doubleTap() } else { action.tap() }
+        XCTAssertTrue(element("atlas-mission-list-title", in: app).waitForExistence(timeout: 20))
+    }
+
+    @MainActor private func openMission(_ id: Int, in app: XCUIApplication, nextChapter: Int? = nil) {
+        if let nextChapter {
+            element("atlas-tutorial-back", in: app).tap()
+            element("atlas-tutorial-chapter-\(nextChapter)", in: app).tap()
         }
-        if let nextTitle {
-            let expected = app.staticTexts[nextTitle]
-            if !expected.waitForExistence(timeout: 20) {
-                capture("e2e-transition-failed-expected-\(nextTitle)", app: app)
-                XCTFail("Expected next stage \(nextTitle) after the explicit transition")
-                return
-            }
-        }
-        if let nextElementID { XCTAssertTrue(element(nextElementID, in: app).waitForExistence(timeout: 20)) }
+        let start = element("atlas-tutorial-start-\(id)", in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        let from = app.coordinate(withNormalizedOffset: .init(dx: 0.94, dy: 0.8))
+        let to = app.coordinate(withNormalizedOffset: .init(dx: 0.94, dy: 0.35))
+        for _ in 0..<18 where !start.isHittable { from.press(forDuration: 0.05, thenDragTo: to) }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 15))
+    }
+
+    @MainActor private func goHomeFromMissionList(in app: XCUIApplication) {
+        element("atlas-tutorial-back", in: app).tap()
+        element("atlas-journey-back", in: app).tap()
+        XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 8))
     }
 
     @MainActor private func assertMissionTwoDoesNotPresentClockwiseAnswer(in app: XCUIApplication,
@@ -199,7 +205,7 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         XCTAssertFalse(exposesAnswer, "Mission 2 must not open with АРКА readable clockwise", file: file, line: line)
     }
 
-    @MainActor func testFreshInstallCompletesTutorialAndUnlocksThreeLetterFreeFlight() throws {
+    @MainActor func testFreshInstallCompletesCampaignAndUnlocksFreeFlight() throws {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launch()
@@ -223,15 +229,13 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
 
         // Restart the real app process while mission 1 still has an unfinished party.
         element("atlas-back", in: app).tap()
-        XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 15))
+        goHomeFromMissionList(in: app)
         app.terminate()
         app.launch()
-        let firstMissionJourney = element("atlas-journey", in: app)
-        XCTAssertTrue(firstMissionJourney.waitForExistence(timeout: 30))
-        firstMissionJourney.tap()
-        let resumeFirst = element("atlas-tutorial-resume-1", in: app)
+        let resumeFirst = element("atlas-continue", in: app)
         XCTAssertTrue(resumeFirst.waitForExistence(timeout: 15))
         resumeFirst.tap()
+        XCTAssertTrue(firstLetter.waitForExistence(timeout: 15))
         AtlasTriangleUITest.assertLayout(in: app)
         XCTAssertTrue(words.label.contains("Найдено 1 из"))
         XCTAssertEqual(score.label, "Очки: 5")
@@ -250,6 +254,7 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         let finishFirst = element("atlas-finish-tutorial-stage", in: app)
         XCTAssertTrue(finishFirst.waitForExistence(timeout: 5))
         finishFirst.tap()
+        openMission(2, in: app)
         XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 2"].waitForExistence(timeout: 30))
         AtlasTriangleUITest.assertLayout(in: app)
         assertMissionTwoDoesNotPresentClockwiseAnswer(in: app)
@@ -257,17 +262,10 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
 
         // Exit from an unfinished next mission, relaunch the app, and resume saved progress.
         element("atlas-back", in: app).tap()
-        let training = element("atlas-journey", in: app)
-        XCTAssertTrue(training.waitForExistence(timeout: 15))
-        XCTAssertTrue(training.label.contains("Продолжить"))
+        goHomeFromMissionList(in: app)
         app.terminate()
         app.launch()
-        let continueTraining = element("atlas-journey", in: app)
-        XCTAssertTrue(continueTraining.waitForExistence(timeout: 30))
-        XCTAssertTrue(continueTraining.label.contains("Продолжить"))
-        continueTraining.tap()
-        XCTAssertTrue(element("atlas-campaign-title", in: app).waitForExistence(timeout: 5))
-        let resumeSecond = element("atlas-tutorial-resume-2", in: app)
+        let resumeSecond = element("atlas-continue", in: app)
         XCTAssertTrue(resumeSecond.waitForExistence(timeout: 15))
         resumeSecond.tap()
         XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 2"].waitForExistence(timeout: 30))
@@ -278,39 +276,38 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         XCTAssertFalse(element("atlas-tutorial-finish", in: app).exists)
         try AtlasTriangleUITest.trace("рак", in: app)
         try AtlasTriangleUITest.trace("кара", in: app)
-        finishCurrentStage(in: app, nextTitle: "Первые звёзды · миссия 3", doubleTap: true)
-        XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 3"].waitForExistence(timeout: 30))
-        // Completion is durable too: leaving and relaunching must resume at the next mission,
-        // without consuming or skipping it.
-        element("atlas-back", in: app).tap()
-        let continueAfterCompletion = element("atlas-journey", in: app)
-        XCTAssertTrue(continueAfterCompletion.waitForExistence(timeout: 15))
-        XCTAssertTrue(continueAfterCompletion.label.contains("Продолжить"))
+        finishCurrentStage(in: app, doubleTap: true)
+        goHomeFromMissionList(in: app)
         app.terminate()
         app.launch()
-        let continueAfterRelaunch = element("atlas-journey", in: app)
-        XCTAssertTrue(continueAfterRelaunch.waitForExistence(timeout: 30))
-        continueAfterRelaunch.tap()
-        let resumeThird = element("atlas-tutorial-resume-3", in: app)
-        XCTAssertTrue(resumeThird.waitForExistence(timeout: 15))
-        resumeThird.tap()
-        XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 3"].waitForExistence(timeout: 30))
+        let path = element("atlas-journey", in: app)
+        XCTAssertTrue(path.waitForExistence(timeout: 15))
+        XCTAssertTrue(path.label.contains("2 из 35"))
+        XCTAssertFalse(element("atlas-continue", in: app).exists)
+        path.tap()
+        element("atlas-tutorial-chapter-1", in: app).tap()
+        openMission(3, in: app)
+        XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 3"].waitForExistence(timeout: 15))
         capture("e2e-resumed-mission-3-after-completion", app: app)
         try AtlasTriangleUITest.trace("кот", in: app)
         XCTAssertFalse(app.buttons["Завершить миссию"].exists)
         try AtlasTriangleUITest.trace("ток", in: app)
         try AtlasTriangleUITest.trace("кто", in: app)
-        finishCurrentStage(in: app, nextTitle: "Первые звёзды · миссия 4")
+        try AtlasTriangleUITest.trace("от", in: app)
+        finishCurrentStage(in: app)
+        openMission(4, in: app)
         XCTAssertTrue(app.staticTexts["Первые звёзды · миссия 4"].waitForExistence(timeout: 30))
         capture("e2e-mission-4-open", app: app)
 
-        for word in ["ров", "вор", "во"] { try AtlasTriangleUITest.trace(word, in: app) }
-        finishCurrentStage(in: app, nextTitle: "Первые звёзды · миссия 5")
+        for word in ["ров", "вор", "во", "ор"] { try AtlasTriangleUITest.trace(word, in: app) }
+        finishCurrentStage(in: app)
+        openMission(5, in: app)
         XCTAssertTrue(element("atlas-tutorial-objective", in: app).label.contains("Загадка:"))
         capture("e2e-mission-5-open", app: app)
 
-        for word in ["дом", "до", "ом"] { try AtlasTriangleUITest.trace(word, in: app) }
-        finishCurrentStage(in: app, nextTitle: "Миссия 6 · 5 букв")
+        for word in ["дом", "до", "ом", "од"] { try AtlasTriangleUITest.trace(word, in: app) }
+        finishCurrentStage(in: app)
+        openMission(6, in: app, nextChapter: 2)
         capture("e2e-first-five-letter-mission", app: app)
 
         let answers = [
@@ -337,7 +334,7 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
             "мороженое нож море морж ром неон можно номер нежно",
             "оранжерея жар нож жена жара рана арена жанр нежно",
             "удивление вид дед лев лед вне две ведение деление",
-            "подсолнух нос сон дух суп суд пух ухо ход",
+            "подсолнух нос сон дух суп суд пух ухо ход судно",
             "черепашка рак шар парк река репа карп каша чашка",
             "небоскрёб сок небо окно срок сбор бок бобр кекс",
             "фармацевт цвет метр тема рама вера мера травма ферма",
@@ -366,26 +363,38 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
                                "Mission \(missionID) did not accept the swipe for \(word); \(visibleState)")
                 if result != .completed { return }
             }
-            let nextTitle: String
-            if missionID < 15 { nextTitle = "Миссия \(missionID + 1) · 5 букв" }
-            else if missionID < 25 { nextTitle = "Миссия \(missionID + 1) · 7 букв" }
-            else if missionID < 35 { nextTitle = "Миссия \(missionID + 1) · 9 букв" }
-            else { nextTitle = "Путь созвездий" }
-            finishCurrentStage(in: app, nextTitle: nextTitle)
+            finishCurrentStage(in: app)
+            if missionID < 35 {
+                let nextChapter = missionID == 15 ? 3 : (missionID == 25 ? 4 : nil)
+                openMission(missionID + 1, in: app, nextChapter: nextChapter)
+            }
             if [6, 15, 16, 25, 26, 35].contains(missionID) {
                 capture("e2e-mission-\(missionID)-completed", app: app)
             }
         }
+        element("atlas-tutorial-back", in: app).tap()
         XCTAssertTrue(element("atlas-tutorial-chapter-1", in: app).waitForExistence(timeout: 30),
                       "The completed campaign should show its four constellation choices")
         XCTAssertTrue(element("atlas-tutorial-chapter-4", in: app).exists)
-        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
+        let flight = element("atlas-tutorial-free-flight", in: app)
+        XCTAssertTrue(flight.exists)
         capture("e2e-tutorial-map-complete", app: app)
-        let mapBack = element("atlas-tutorial-back", in: app)
-        if !mapBack.isHittable { app.swipeDown() }
-        XCTAssertTrue(mapBack.waitForExistence(timeout: 8))
-        mapBack.tap()
-        XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 8),
-                      "The completed campaign should return to the normal main menu")
+        if !flight.isHittable { app.swipeUp() }
+        flight.tap()
+        element("atlas-free-flight-3", in: app).tap()
+        XCTAssertTrue(firstLetter.waitForExistence(timeout: 30))
+        let flightLayout = AtlasTriangleUITest.tiles(in: app).map(\.label)
+        element("atlas-back", in: app).tap()
+        element("atlas-journey-back", in: app).tap()
+        XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        let resumeFlight = element("atlas-continue", in: app)
+        XCTAssertTrue(resumeFlight.waitForExistence(timeout: 15))
+        XCTAssertTrue(element("atlas-journey", in: app).label.contains("35 из 35"))
+        resumeFlight.tap()
+        XCTAssertTrue(firstLetter.waitForExistence(timeout: 15))
+        XCTAssertEqual(AtlasTriangleUITest.tiles(in: app).map(\.label), flightLayout)
+        capture("e2e-resumed-free-flight-after-relaunch", app: app)
     }
 }
