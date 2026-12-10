@@ -3,6 +3,40 @@ import Testing
 @testable import Word_Star
 
 struct Word_StarTests {
+    @Test func denseLetterTargetsGrowOnlyForSevenAndNineAndPickTheNearestCenter() {
+        for count in [3, 5] {
+            let geometry = AtlasBoardGeometry(size: CGSize(width: 220, height: 220), count: count)
+            #expect(geometry.targetDiameter == 52)
+            #expect(geometry.hitRadius == 26)
+            #expect(geometry.points[0].y == 42)
+        }
+
+        for count in [7, 9] {
+            let geometry = AtlasBoardGeometry(size: CGSize(width: 220, height: 220), count: count)
+            #expect(geometry.targetDiameter == 59)
+            #expect(geometry.hitRadius == 29.5)
+            let centers = geometry.points
+            let a = centers[0]
+            let bIndex = 1
+            let b = centers[bIndex]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let separation = hypot(dx, dy)
+            let edgeAlongA = CGPoint(x: a.x - dy / separation * 29,
+                                     y: a.y + dx / separation * 29)
+            #expect(geometry.nearest(to: edgeAlongA) == 0)
+            if count == 9 {
+                let midpoint = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                let towardB = CGPoint(x: midpoint.x + dx / 100,
+                                      y: midpoint.y + dy / 100)
+                let towardA = CGPoint(x: midpoint.x - dx / 100,
+                                      y: midpoint.y - dy / 100)
+                #expect(geometry.nearest(to: towardB) == bIndex)
+                #expect(geometry.nearest(to: towardA) == 0)
+            }
+        }
+    }
+
     @Test func fixtureGeneratorMeetsEachChapterGoal() {
         let alphabet = Array("абвгдежзи")
         for count in AtlasJourney.chapterCounts {

@@ -26,11 +26,27 @@ final class AtlasRedesignUITests: XCTestCase {
     @MainActor func testSevenAndNineLetterSavedLayoutsUsePhysicalRingOrder() {
         for (count, answer) in [(7, "деревня"), (9, "мороженое")] {
             let app = launch(["--atlas-screen", "game", "--atlas-state", "layout-answer",
-                              "--atlas-count", "\(count)"])
+                              "--atlas-count", "\(count)", "--atlas-journey"])
             let field = element("atlas-letter-field", in: app)
             XCTAssertTrue(field.waitForExistence(timeout: 40))
             let tiles = AtlasTriangleUITest.tiles(in: app, count: count)
             XCTAssertTrue(tiles.allSatisfy(\.exists))
+            let frames = tiles.map(\.frame)
+            let centers = frames.map { CGPoint(x: $0.midX, y: $0.midY) }
+            let distances = centers.indices.map { index in
+                let next = centers[(index + 1) % count]
+                return hypot(centers[index].x - next.x, centers[index].y - next.y)
+            }
+            XCTContext.runActivity(named: "WS005 geometry count=\(count) field=\(field.frame) neighbor=\(distances.min()!) frames=\(frames)") { _ in }
+            XCTAssertTrue(frames.allSatisfy { field.frame.contains($0) }, "Letter targets must fit inside the field")
+            let chapterTitle = count == 7 ? "Большое небо · 7 букв" : "Дальний свет · 9 букв"
+            let title = app.staticTexts[chapterTitle]
+            let objective = element("atlas-chapter-objective", in: app)
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            XCTAssertTrue(objective.exists)
+            XCTAssertTrue(app.frame.contains(title.frame), "Chapter title must not be clipped")
+            XCTAssertTrue(app.frame.contains(objective.frame), "Chapter text must not be clipped")
+            XCTAssertGreaterThanOrEqual(distances.min()!, 59)
             let clockwise = tiles.sorted {
                 atan2($0.frame.midY - field.frame.midY, $0.frame.midX - field.frame.midX)
                     < atan2($1.frame.midY - field.frame.midY, $1.frame.midX - field.frame.midX)
@@ -44,6 +60,52 @@ final class AtlasRedesignUITests: XCTestCase {
                 XCTAssertFalse(rotations.contains(answer), "Visible \(count)-letter board exposed \(answer)")
             }
             capture("ws074-visible-\(count)-letter-layout", app: app)
+            app.terminate()
+        }
+    }
+
+    @MainActor func testDenseTargetsAcceptEdgeStartAndCollectSevenAndNineLetterWords() throws {
+        for (count, answer) in [(7, "деревня"), (9, "мороженое")] {
+            let app = launch(["--atlas-screen", "game", "--atlas-state", "layout-answer",
+                              "--atlas-count", "\(count)", "--atlas-trace-diagnostic", "--atlas-journey"])
+            let field = element("atlas-letter-field", in: app)
+            XCTAssertTrue(field.waitForExistence(timeout: 40))
+            let tiles = AtlasTriangleUITest.tiles(in: app, count: count)
+            XCTAssertTrue(tiles.allSatisfy(\.exists))
+            for tile in tiles {
+                XCTAssertEqual(tile.frame.width, 59, accuracy: 1)
+                XCTAssertEqual(tile.frame.height, 59, accuracy: 1)
+            }
+            capture("ws005-" + String(count) + "-letter-targets", app: app)
+
+            var used = Set<Int>()
+            let ordered = try answer.map { letter -> XCUIElement in
+                let match = tiles.enumerated().first { index, tile in
+                    !used.contains(index) && tile.label.lowercased() == String(letter)
+                }
+                let pair = try XCTUnwrap(match, "Missing tile for \(letter)")
+                used.insert(pair.offset)
+                return pair.element
+            }
+            let first = ordered[0].frame
+            let boardCenter = CGPoint(x: field.frame.midX, y: field.frame.midY)
+            let center = CGPoint(x: first.midX, y: first.midY)
+            let dx = center.x - boardCenter.x
+            let dy = center.y - boardCenter.y
+            let length = hypot(dx, dy)
+            let edgeStart = CGPoint(x: center.x + dx / length * 24,
+                                    y: center.y + dy / length * 24)
+            var route = [edgeStart, center]
+            for tile in ordered.dropFirst() {
+                route.append(boardCenter)
+                route.append(CGPoint(x: tile.frame.midX, y: tile.frame.midY))
+            }
+            try AtlasSimulatorTouchPath.send(route)
+
+            let words = element("atlas-word-list", in: app)
+            XCTAssertTrue(words.waitForExistence(timeout: 5))
+            XCTAssertTrue(words.label.contains("Найдено 1 из"), String(count) + "-letter edge-start swipe did not collect " + answer + ": " + words.label)
+            capture("ws005-" + String(count) + "-letter-word-collected", app: app)
             app.terminate()
         }
     }

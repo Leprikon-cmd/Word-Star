@@ -3,7 +3,17 @@ import Foundation
 struct AtlasBoardGeometry {
     let size: CGSize
     let count: Int
-    let hitRadius: CGFloat = 26
+    var hitRadius: CGFloat { count == 7 || count == 9 ? 29.5 : 26 }
+    var targetDiameter: CGFloat { hitRadius * 2 }
+
+    private var ringRadius: CGFloat {
+        let halfSide = min(size.width, size.height) / 2
+        if count == 7 || count == 9 {
+            // Keep the 59 pt target inside the field with a 2 pt edge inset.
+            return max(0, halfSide - hitRadius - 2)
+        }
+        return max(0, halfSide - 42)
+    }
 
     static func clockwiseIndices(count: Int) -> [Int] {
         count == 5 ? [0, 3, 1, 4, 2] : Array(0..<count)
@@ -52,7 +62,7 @@ struct AtlasBoardGeometry {
 
     var points: [CGPoint] {
         guard count > 0 else { return [] }
-        let radius = max(0, min(size.width, size.height) / 2 - 42)
+        let radius = ringRadius
         var points = Array(repeating: CGPoint.zero, count: count)
         for (slot, index) in Self.clockwiseIndices(count: count).enumerated() {
             let angle = -Double.pi / 2 + Double(slot) * 2 * Double.pi / Double(count)

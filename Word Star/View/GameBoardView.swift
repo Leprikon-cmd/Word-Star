@@ -182,7 +182,7 @@ struct AtlasLetterField: View {
                         font: .system(size: min(glyphSize, 36), weight: active ? .semibold : .medium),
                         isActive: active
                     )
-                    .frame(width: 52, height: 52).contentShape(Circle())
+                    .frame(width: geometry.targetDiameter, height: geometry.targetDiameter).contentShape(Circle())
                     .overlay {
                         if let hintStep {
                             ZStack(alignment: .topTrailing) {
