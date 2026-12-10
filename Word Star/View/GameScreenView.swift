@@ -213,7 +213,7 @@ struct GameScreenView: View {
                 }
             }
             if viewModel.isSurrendered && !viewModel.showWinDialog
-                && (!viewModel.isViewingArchivedGame || viewModel.pathMode != .tutorial)
+                && !viewModel.isViewingArchivedGame
                 && (!viewModel.isLevelPassed || viewModel.pathMode == .tutorial)
                 && !viewModel.isPreparing && !viewModel.preparationFailed
                 && !confirmNextChapterReplacement {
@@ -409,7 +409,7 @@ struct GameScreenView: View {
                 else if viewModel.isGuidedTutorialStage { onExitTutorialToHome() }
                 else { dismiss() }
             } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                .accessibilityLabel(viewModel.isViewingArchivedGame ? "К моим словам"
+                .accessibilityLabel(viewModel.isViewingArchivedGame ? "К пройденным партиям"
                                     : (viewModel.pathMode == .tutorial ? "К списку миссий" : "Назад"))
                 .accessibilityIdentifier("atlas-back")
             Spacer(minLength: 4)

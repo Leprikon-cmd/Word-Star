@@ -112,13 +112,13 @@ final class AtlasRedesignUITests: XCTestCase {
         let journey = element("atlas-journey", in: app)
         XCTAssertTrue(journey.waitForExistence(timeout: 20))
         XCTAssertFalse(element("atlas-new-game", in: app).exists)
-        XCTAssertTrue(journey.label.contains("\(lastMission - 1) из 35"))
         journey.tap()
         assertFlightSizes(previousSizes, onMapIn: app)
 
         element("atlas-tutorial-chapter-\(chapter)", in: app).tap()
         let localFlight = element("atlas-constellation-flight-\(count)", in: app)
         XCTAssertFalse(localFlight.exists)
+        if count == 3 { capture("ws011-compact-chapter-before-flight", app: app) }
         let mission = element("atlas-tutorial-start-\(lastMission)", in: app)
         XCTAssertTrue(mission.waitForExistence(timeout: 5))
         scrollPageTo(mission, in: app, maxSwipes: 14)
@@ -144,10 +144,12 @@ final class AtlasRedesignUITests: XCTestCase {
         doPlay.tap()
         element("atlas-back", in: app).tap()
         XCTAssertTrue(localFlight.waitForExistence(timeout: 5))
-        element("atlas-tutorial-back", in: app).tap()
+        if count == 3 { capture("ws011-compact-chapter-after-flight", app: app) }
+        goBackToConstellations(in: app)
         assertFlightSizes(previousSizes + [count], onMapIn: app)
 
         element("atlas-tutorial-chapter-\(chapter)", in: app).tap()
+        scrollPageTo(localFlight, in: app)
         localFlight.tap()
         XCTAssertTrue(lastTile.waitForExistence(timeout: 30))
         XCTAssertFalse(element("atlas-letter-\(count)", in: app).exists)
@@ -155,53 +157,44 @@ final class AtlasRedesignUITests: XCTestCase {
         capture("ws009-se-constellation-flight-\(count)", app: app)
         element("atlas-back", in: app).tap()
         XCTAssertTrue(localFlight.waitForExistence(timeout: 5))
-        element("atlas-tutorial-back", in: app).tap()
+        goBackToConstellations(in: app)
         element("atlas-journey-back", in: app).tap()
         XCTAssertTrue(journey.waitForExistence(timeout: 5))
-        XCTAssertTrue(journey.label.contains("\(lastMission) из 35"))
+    }
+
+    @MainActor private func goBackToConstellations(in app: XCUIApplication) {
+        let back = element("atlas-tutorial-back", in: app)
+        for _ in 0..<4 where !back.isHittable { app.swipeDown() }
+        back.tap()
     }
 
     @MainActor private func assertFlightSizes(_ sizes: [Int], onMapIn app: XCUIApplication) {
         XCTAssertTrue(element("atlas-campaign-title", in: app).waitForExistence(timeout: 5))
-        let flight = element("atlas-tutorial-free-flight", in: app)
-        if sizes.isEmpty {
-            XCTAssertFalse(flight.exists)
-            return
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
+        for (index, size) in [3, 5, 7, 9].enumerated() {
+            let chapter = element("atlas-tutorial-chapter-\(index + 1)", in: app)
+            scrollPageTo(chapter, in: app)
+            chapter.tap()
+            XCTAssertTrue(element("atlas-mission-list-title", in: app).waitForExistence(timeout: 5))
+            XCTAssertEqual(element("atlas-constellation-flight-\(size)", in: app).exists, sizes.contains(size))
+            goBackToConstellations(in: app)
         }
-
-        XCTAssertTrue(flight.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.frame.contains(flight.frame))
-        flight.tap()
-        let sheet = app.navigationBars["Свободный полёт"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        for size in [3, 5, 7, 9] {
-            XCTAssertEqual(element("atlas-free-flight-\(size)", in: app).exists, sizes.contains(size),
-                           "Available sizes: \(sizes); checking \(size)")
-        }
-        let source = sheet.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0))
-        let target = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.92))
-        source.press(forDuration: 0.05, thenDragTo: target)
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 
     @MainActor func testWS009Legacy35CreditsUnlockAllFourFreeFlightSizesAndResume() {
         let app = launch(["--atlas-screen", "home", "--atlas-no-save", "--atlas-legacy-campaign-count", "35"])
         let journey = element("atlas-journey", in: app)
         XCTAssertTrue(journey.waitForExistence(timeout: 20))
-        XCTAssertTrue(journey.label.contains("35 из 35"))
         XCTAssertFalse(element("atlas-continue", in: app).exists)
         journey.tap()
-        let flight = element("atlas-tutorial-free-flight", in: app)
-        for count in [3, 5, 7, 9] {
-            XCTAssertTrue(flight.waitForExistence(timeout: 8))
-            if !flight.isHittable { app.swipeUp() }
-            if count == 3 {
-                XCTAssertTrue(app.frame.contains(flight.frame))
-                capture("ws009-se-campaign-35", app: app)
-            }
-            flight.tap()
-            let size = element("atlas-free-flight-\(count)", in: app)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
+        for (index, count) in [3, 5, 7, 9].enumerated() {
+            let chapter = element("atlas-tutorial-chapter-\(index + 1)", in: app)
+            scrollPageTo(chapter, in: app)
+            chapter.tap()
+            let size = element("atlas-constellation-flight-\(count)", in: app)
             XCTAssertTrue(size.waitForExistence(timeout: 8))
+            scrollPageTo(size, in: app)
             size.tap()
             let replace = app.alerts.buttons["Заменить"]
             if replace.waitForExistence(timeout: 2) { replace.tap() }
@@ -212,12 +205,13 @@ final class AtlasRedesignUITests: XCTestCase {
             XCTAssertTrue(wordList.label.contains("Найдено 0 из"))
             let layout = AtlasTriangleUITest.tiles(in: app, count: count).map(\.label)
             element("atlas-back", in: app).tap()
+            XCTAssertTrue(size.waitForExistence(timeout: 5))
+            goBackToConstellations(in: app)
             XCTAssertTrue(element("atlas-campaign-title", in: app).waitForExistence(timeout: 5))
             if count == 9 {
                 element("atlas-journey-back", in: app).tap()
                 XCTAssertTrue(journey.waitForExistence(timeout: 5))
-                XCTAssertTrue(journey.label.contains("35 из 35"))
-                element("atlas-continue", in: app).tap()
+                        element("atlas-continue", in: app).tap()
                 XCTAssertTrue(last.waitForExistence(timeout: 10))
                 XCTAssertEqual(AtlasTriangleUITest.tiles(in: app, count: count).map(\.label), layout)
                 XCTAssertTrue(wordList.label.contains("Найдено 0 из"))
@@ -250,11 +244,15 @@ final class AtlasRedesignUITests: XCTestCase {
         element("atlas-tutorial-back", in: app).tap()
         element("atlas-journey-back", in: app).tap()
 
-        app.tabBars.buttons["Мои слова"].tap()
-        let filter = app.segmentedControls.matching(identifier: "atlas-won-game-filter").firstMatch
+        element("atlas-home-archive", in: app).tap()
+        let filter = element("atlas-archive-size-0", in: app)
         XCTAssertTrue(filter.waitForExistence(timeout: 8))
-        filter.buttons["3"].tap()
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-"))
+        XCTAssertEqual(rows.count, 1)
+        element("atlas-archive-size-5", in: app).tap()
+        XCTAssertTrue(element("atlas-won-games-empty-filter", in: app).exists)
+        XCTAssertFalse(element("atlas-won-games-empty", in: app).exists)
+        filter.tap()
         XCTAssertEqual(rows.count, 1)
         rows.firstMatch.tap()
         XCTAssertTrue(board.waitForExistence(timeout: 8))
@@ -278,7 +276,7 @@ final class AtlasRedesignUITests: XCTestCase {
         element("atlas-back", in: app).tap()
         XCTAssertTrue(filter.waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, 1)
-        app.tabBars.buttons["Игра"].tap()
+        element("atlas-archive-back", in: app).tap()
         element("atlas-continue", in: app).tap()
         XCTAssertTrue(board.waitForExistence(timeout: 10))
         XCTAssertEqual(AtlasTriangleUITest.tiles(in: app).map(\.label), activeLayout)
@@ -449,45 +447,62 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(element("atlas-stats", in: app).exists)
         capture("atlas-home", app: app)
 
-        XCTAssertEqual(app.tabBars.buttons.allElementsBoundByIndex.map(\.label), ["Игра", "Мои слова", "Справка"])
-        app.tabBars.buttons["Справка"].tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["Справка"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        for id in ["atlas-journey", "atlas-home-words", "atlas-home-archive", "atlas-settings"] {
+            let tile = element(id, in: app)
+            XCTAssertTrue(tile.isHittable)
+            XCTAssertGreaterThanOrEqual(tile.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(tile.frame.height, 44)
+        }
+        element("atlas-settings", in: app).tap()
         let helpRules = element("atlas-help-rules", in: app)
         XCTAssertTrue(helpRules.waitForExistence(timeout: 5))
-        XCTAssertTrue(element("atlas-help-project", in: app).exists)
-        capture("atlas-help", app: app)
-
+        capture("ws011-compact-settings", app: app)
         helpRules.tap()
         let close = element("atlas-rules-close", in: app)
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         let campaignRules = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "20, 45, 90 и 125")).firstMatch
         scrollPageTo(campaignRules, in: app)
         XCTAssertTrue(campaignRules.label.contains("10 ★"))
-        capture("atlas-rules", app: app)
         close.tap()
-        XCTAssertTrue(helpRules.waitForExistence(timeout: 5))
         element("atlas-help-project", in: app).tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["О проекте"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "А. П. Евгеньева")).firstMatch.exists)
+        XCTAssertTrue(app.navigationBars["О проекте"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "В. И. Даль")).firstMatch.exists)
-        capture("atlas-project", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
 
-        app.tabBars.buttons["Игра"].tap()
-        element("atlas-settings", in: app).tap()
-        XCTAssertTrue(app.staticTexts["Толковый словарь"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["С. И. Ожегов"].exists)
+        element("atlas-settings-dictionary", in: app).tap()
+        XCTAssertTrue(app.navigationBars["Толковый словарь"].waitForExistence(timeout: 5))
+        let author = app.switches["С. И. Ожегов"]
+        XCTAssertTrue(author.exists)
+        XCTAssertEqual(author.value as? String, "1")
+        author.tap()
+        XCTAssertEqual(author.value as? String, "0")
+        capture("ws011-compact-dictionary-settings", app: app)
     }
 
     @MainActor func testHomeContinueOpensExistingSavedParty() {
         let app = launch(["--atlas-screen", "home", "--atlas-state", "progress"])
         let resume = element("atlas-continue", in: app)
         XCTAssertTrue(resume.waitForExistence(timeout: 40))
-        XCTAssertTrue(resume.label.contains("Найдено 1 из 4"), resume.label)
+        XCTAssertEqual(resume.label, "Продолжить")
         XCTAssertFalse(element("atlas-new-game", in: app).exists)
+        let ids = ["atlas-journey", "atlas-home-words", "atlas-home-archive", "atlas-settings"]
+        let savedFrames = ids.map { element($0, in: app).frame }
         capture("atlas-home-saved", app: app)
         resume.tap()
         XCTAssertTrue(element("atlas-letter-0", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(element("atlas-word-list", in: app).label.contains("Найдено 1 из 4"))
+
+        app.terminate()
+        let emptyHome = launch(["--atlas-screen", "home", "--atlas-no-save"])
+        XCTAssertTrue(element("atlas-journey", in: emptyHome).waitForExistence(timeout: 10))
+        XCTAssertFalse(element("atlas-continue", in: emptyHome).exists)
+        for (index, id) in ids.enumerated() {
+            let frame = element(id, in: emptyHome).frame
+            XCTAssertEqual(frame.minY, savedFrames[index].minY, accuracy: 1)
+            XCTAssertEqual(frame.height, savedFrames[0].height, accuracy: 1)
+        }
+        capture("atlas-home-without-save-same-grid", app: emptyHome)
     }
 
     @MainActor func testHomeAndHelpStayReachableWithLargeText() {
@@ -497,18 +512,19 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(element("atlas-journey", in: app).isHittable)
         XCTAssertFalse(element("atlas-new-game", in: app).exists)
         capture("atlas-home-large-type", app: app)
-        app.tabBars.buttons["Справка"].tap()
+        let settings = element("atlas-settings", in: app)
+        scrollPageTo(settings, in: app)
+        settings.tap()
         XCTAssertTrue(element("atlas-help-rules", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(element("atlas-help-project", in: app).isHittable)
-        capture("atlas-help-large-type", app: app)
+        scrollPageTo(element("atlas-help-project", in: app), in: app)
+        capture("ws011-compact-settings-large-type", app: app)
     }
 
     @MainActor func testHomeJourneyOpensCampaignAndFirstMission() {
         let app = launch(["--atlas-screen", "home"])
         let training = element("atlas-journey", in: app)
         XCTAssertTrue(training.waitForExistence(timeout: 40))
-        XCTAssertTrue(training.label.contains("Путь созвездий"))
-        XCTAssertTrue(training.label.contains("35 миссий"))
+        XCTAssertEqual(training.label, "Созвездия")
         training.tap()
         XCTAssertTrue(element("atlas-campaign-title", in: app).waitForExistence(timeout: 5))
         element("atlas-tutorial-chapter-1", in: app).tap()
@@ -558,8 +574,7 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(element("atlas-tutorial-start-2", in: app).exists)
         element("atlas-tutorial-back", in: app).tap()
         element("atlas-journey-back", in: app).tap()
-        app.tabBars.buttons["Мои слова"].tap()
-        app.segmentedControls.matching(identifier: "atlas-won-game-filter").firstMatch.buttons["3"].tap()
+        element("atlas-home-archive", in: app).tap()
         XCTAssertTrue(element("atlas-won-games-empty", in: app).waitForExistence(timeout: 5))
     }
 
@@ -585,6 +600,13 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Первые звёзды · миссия 2"].exists)
         element("atlas-tutorial-next", in: app).tap()
         XCTAssertTrue(element("atlas-tutorial-start-2", in: app).waitForExistence(timeout: 10))
+        element("atlas-tutorial-back", in: app).tap()
+        element("atlas-journey-back", in: app).tap()
+        element("atlas-home-archive", in: app).tap()
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("СОН"))
     }
 
     @MainActor func testFirstMissionTriangleKeepsProgressAndHintAfterResume() throws {
@@ -683,7 +705,7 @@ final class AtlasRedesignUITests: XCTestCase {
         next.tap()
         XCTAssertTrue(element("atlas-journey-back", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(element("atlas-tutorial-chapter-1", in: app).exists)
-        XCTAssertTrue(element("atlas-tutorial-free-flight", in: app).exists)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
     }
 
     @MainActor func testCompletedTutorialReturnsToHomeWithoutDuplicatingMapAndReopens() {
@@ -699,7 +721,7 @@ final class AtlasRedesignUITests: XCTestCase {
         journeyEntry.tap()
         XCTAssertTrue(mapBack.waitForExistence(timeout: 5))
         XCTAssertTrue(element("atlas-tutorial-chapter-4", in: app).exists)
-        XCTAssertTrue(element("atlas-tutorial-free-flight", in: app).exists)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
     }
 
     @MainActor func testFreeFlightReturnUsesExistingTutorialMap() {
@@ -880,58 +902,36 @@ final class AtlasRedesignUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    @MainActor func testHomeTabsReturnResumeAndArticle() {
+    @MainActor func testHomeWordsReturnResumeAndArticle() {
         let app = launch(["--atlas-screen", "home", "--atlas-seed-found-word"])
         XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 40))
-        capture("atlas-home-tabs", app: app)
-
-        let wordsTab = app.tabBars.buttons["Мои слова"]
-        XCTAssertTrue(wordsTab.waitForExistence(timeout: 5))
-        wordsTab.tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["Мои слова"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Игры по уровням"].exists)
-        XCTAssertTrue(app.staticTexts["Путь созвездий"].exists)
-        element("atlas-found-words", in: app).tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["Слова"].waitForExistence(timeout: 5))
-        let searchField = app.searchFields.firstMatch
+        let wordsTile = element("atlas-home-words", in: app)
+        wordsTile.tap()
+        let searchField = app.textFields["atlas-words-search"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Игры по уровням"].exists)
+        capture("ws011-compact-words", app: app)
         searchField.tap()
         searchField.typeText("дуб")
         let dubEntry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "дуб")).firstMatch
         XCTAssertTrue(dubEntry.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "сосна")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["сосна"].exists)
         dubEntry.tap()
         XCTAssertTrue(app.staticTexts["СТАТЬЯ СЛОВАРЯ"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["ДУБ"].firstMatch.exists)
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
-        let returnToCollection = app.navigationBars.buttons.firstMatch
-        XCTAssertTrue(returnToCollection.waitForExistence(timeout: 5))
-        XCTAssertTrue(returnToCollection.isHittable)
-        capture("atlas-reading", app: app)
-        returnToCollection.tap()
+        XCTAssertFalse(app.staticTexts["Определение недоступно для выбранных словарей."].exists)
+        capture("ws011-compact-definition", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(dubEntry.waitForExistence(timeout: 5))
         XCTAssertEqual(searchField.value as? String, "дуб")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "сосна")).firstMatch.exists)
-        capture("atlas-words-filter-preserved", app: app)
-
-        // The list and query survive closing the dictionary article. Dismiss search first,
-        // then follow the navigation link back to the combined My Words/progress screen.
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["Слова"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["Мои слова"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Путь созвездий"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Прогресс"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Слова"].exists)
-        app.tabBars.buttons["Игра"].tap()
+        element("atlas-words-back", in: app).tap()
 
         let resume = element("atlas-continue", in: app)
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         resume.tap()
         XCTAssertTrue(element("atlas-letter-0", in: app).waitForExistence(timeout: 5))
-        capture("atlas-resumed-game", app: app)
         element("atlas-back", in: app).tap()
-        XCTAssertTrue(element("atlas-continue", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
     }
 
     @MainActor func testJourneyMapInitiallyOpensOnlyFirstChapter() {
@@ -1212,11 +1212,11 @@ final class AtlasRedesignUITests: XCTestCase {
 
     @MainActor func testWonGameArchiveFiltersSortsAndKeepsUnknownSeedPrivate() {
         let app = launch(["--atlas-state", "won-archive", "--atlas-screen", "progress"])
-        let filter = app.segmentedControls.matching(identifier: "atlas-won-game-filter").firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 40))
-        let rows = app.descendants(matching: .button).matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-")
-        )
+        let all = element("atlas-archive-size-0", in: app)
+        XCTAssertTrue(all.waitForExistence(timeout: 40))
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "atlas-won-game-"))
+        XCTAssertEqual(rows.count, 6)
+        element("atlas-archive-size-5", in: app).tap()
         XCTAssertEqual(rows.count, 3)
         XCTAssertTrue(rows.element(boundBy: 0).label.contains("АРБУЗ"))
         XCTAssertTrue(rows.element(boundBy: 1).label.contains("КАРТА"))
@@ -1224,10 +1224,10 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(rows.element(boundBy: 1).label.contains("100 из 125 очков"))
 
         for count in [3, 7, 9] {
-            filter.buttons["\(count)"].tap()
+            element("atlas-archive-size-\(count)", in: app).tap()
             XCTAssertEqual(rows.count, 1)
         }
-        filter.buttons["3"].tap()
+        element("atlas-archive-size-3", in: app).tap()
         XCTAssertEqual(rows.count, 1)
         rows.firstMatch.tap()
 

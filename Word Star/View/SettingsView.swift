@@ -1,13 +1,37 @@
 import SwiftUI
 
 struct SettingsView: View {
+    var body: some View {
+        AtlasNightPage(title: "Настройки", backID: "atlas-settings-back") {
+            VStack(spacing: 0) {
+                NavigationLink {
+                    AtlasDictionarySettingsView()
+                } label: { AtlasNightRow(title: "Толковый словарь") }
+                .accessibilityIdentifier("atlas-settings-dictionary")
+                AtlasNightDivider()
+                NavigationLink {
+                    AtlasRulesView()
+                } label: { AtlasNightRow(title: "Правила") }
+                .accessibilityIdentifier("atlas-help-rules")
+                AtlasNightDivider()
+                NavigationLink {
+                    AtlasProjectView()
+                } label: { AtlasNightRow(title: "О проекте") }
+                .accessibilityIdentifier("atlas-help-project")
+                AtlasNightDivider()
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct AtlasDictionarySettingsView: View {
     @EnvironmentObject private var settings: SettingsManager
     @State private var showResetConfirmation = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                fontSection
                 dictionarySection
                 resetSection
             }
@@ -16,7 +40,8 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(AtlasTheme.paper.ignoresSafeArea())
-        .navigationTitle("Настройки")
+        .navigationTitle("Толковый словарь")
+        .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
@@ -30,20 +55,8 @@ struct SettingsView: View {
         }
     }
 
-    private var fontSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Оформление")
-            Text("Основной текст набран системным шрифтом и поддерживает Dynamic Type. Для крупных книжных заголовков используется Cormorant Garamond.")
-                .font(.body)
-                .foregroundStyle(AtlasTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .atlasPaperCard()
-    }
-
     private var dictionarySection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Толковый словарь")
             Text("Выберите хотя бы одного автора. Набор слов применяется при создании нового уровня, а авторы также фильтруют определения. Уже начатый уровень не меняется.")
                 .font(.body)
                 .foregroundStyle(AtlasTheme.ink)

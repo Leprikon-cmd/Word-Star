@@ -373,7 +373,7 @@ struct GameSnapshot: Codable {
         !letters.isEmpty && !isSurrendered && !Set(validWords).subtracting(foundWords).isEmpty
     }
 
-    var isUnfinished: Bool { hasPlayableWords && !isLevelPassed }
+    var isUnfinished: Bool { hasPlayableWords && !isLevelPassed && !victoryRegistered }
 
     func canResumeTutorial(_ mission: AtlasTutorialMission) -> Bool {
         // Old campaign flags can describe a goal that the current mission no longer uses.
@@ -397,6 +397,14 @@ struct GameSnapshot: Codable {
     func hidingVictoryPrompt() -> GameSnapshot {
         guard let activeGameID, victoryRegistered else { return self }
         return recordingVictory(id: activeGameID, showWinDialog: false)
+    }
+
+    var solvedSourceWord: String? {
+        if let seedWord, seedWordFound == true || foundWords.contains(seedWord) { return seedWord }
+        // Campaign boards record the riddle in the mission, not as a seed.
+        guard let mission = tutorialMission, matchesTutorialBoard(mission) else { return nil }
+        let answer = mission == .firstStars ? "сон" : mission.riddleAnswer
+        return answer.flatMap { foundWords.contains($0) ? $0 : nil }
     }
 
     var boardMaximumStars: Int {
@@ -430,7 +438,13 @@ final class GameProgressManager: ObservableObject {
         self.defaults = defaults
         if let data = defaults.data(forKey: wonGamesKey),
            let decoded = try? JSONDecoder().decode([GameSnapshot].self, from: data) {
-            wonGames = decoded.filter { $0.victoryRegistered && Self.isArchivable($0) }
+            var ids = Set<UUID>()
+            wonGames = decoded.compactMap { snapshot in
+                guard snapshot.victoryRegistered, Self.isArchivable(snapshot),
+                      let identified = Self.identifyVictory(snapshot),
+                      let id = identified.activeGameID, ids.insert(id).inserted else { return nil }
+                return identified
+            }
         }
     }
 
@@ -457,23 +471,34 @@ final class GameProgressManager: ObservableObject {
         saveProgress(snapshot)
     }
 
-    func saveProgress(_ snapshot: GameSnapshot, archivedGameID: UUID? = nil) {
+    func saveProgress(_ snapshot: GameSnapshot, archivedGameID: UUID? = nil,
+                      campaignVictoryConfirmed: Bool = false) {
         if let archivedGameID {
             updateWonGame(snapshot, id: archivedGameID)
             return
         }
-        store(snapshot)
-        if snapshot.victoryRegistered, snapshot.pathMode != .tutorial {
-            saveWonGame(snapshot)
+        let shouldArchive = snapshot.victoryRegistered && (snapshot.pathMode != .tutorial || campaignVictoryConfirmed)
+        if shouldArchive, Self.isArchivable(snapshot), let won = Self.identifyVictory(snapshot) {
+            saveWonGame(won)
+            store(won)
+        } else {
+            store(snapshot)
         }
     }
 
-    func archiveCampaignWin(_ snapshot: GameSnapshot) {
-        guard snapshot.pathMode == .tutorial, snapshot.activeGameID != nil else { return }
-        saveWonGame(snapshot)
-    }
-
-    func migrateCampaignWins(campaign: TutorialProgressManager, journey: JourneyProgressManager) {
+    func migrateSavedWins(campaign: TutorialProgressManager, journey: JourneyProgressManager) {
+        for mode: GamePathMode? in [nil, .freeThree] {
+            guard let snapshot = loadProgress(pathMode: mode), Self.isArchivable(snapshot) else { continue }
+            // The pre-snapshot version kept the actual board but had no victory flag.
+            let words = Set(snapshot.foundWords).intersection(snapshot.validWords)
+            let provesLegacyVictory = snapshot.isLegacy && words.filter { $0.count >= 2 }.count >= 5
+                && words.contains { $0.count >= 5 }
+            guard snapshot.victoryRegistered || provesLegacyVictory,
+                  let won = recoveredVictory(snapshot, originalData: defaults.data(forKey: snapshotKey(for: mode))),
+                  let id = won.activeGameID else { continue }
+            if snapshot.activeGameID == nil || !snapshot.victoryRegistered { store(won) }
+            if wonGame(id: id) == nil { saveWonGame(won) }
+        }
         if let data = defaults.data(forKey: tutorialSnapshotKey) {
             migrateCampaignWin(data, isActive: true, campaign: campaign, journey: journey)
         }
@@ -493,18 +518,13 @@ final class GameProgressManager: ObservableObject {
         let meetsGoal = snapshot.matchesTutorialBoard(mission)
             && mission.meetsGoal(foundWords: snapshot.foundWords, validWords: snapshot.validWords,
                                  score: snapshot.score, independentWordFound: snapshot.hasTutorialIndependentWordAfterSON)
-        guard (credited && (snapshot.victoryRegistered || (!snapshot.isSurrendered && meetsGoal)))
-                || (isActive && campaign.openMission == mission && (!snapshot.isSurrendered || snapshot.victoryRegistered) && meetsGoal) else { return }
+        let provenGoal = meetsGoal && (!snapshot.isSurrendered || snapshot.victoryRegistered)
+        guard (credited && snapshot.victoryRegistered) || provenGoal,
+              let won = recoveredVictory(snapshot, originalData: data), let id = won.activeGameID else { return }
 
-        // Old snapshots without an ID get a stable identity from their saved bytes,
-        // including when the same snapshot survives in more than one legacy slot.
-        let id = snapshot.activeGameID ?? UUID(uuid: Array(SHA256.hash(data: data)).withUnsafeBytes {
-            $0.loadUnaligned(as: uuid_t.self)
-        })
-        let won = snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog)
         if wonGame(id: id) == nil { saveWonGame(won) }
         if isActive && (snapshot.activeGameID == nil || !snapshot.victoryRegistered) { store(won) }
-        if isActive && !credited {
+        if isActive && !credited && campaign.openMission == mission {
             campaign.finishLesson(mission)
             if [5, 15, 25].contains(mission.rawValue) { journey.unlockNext(after: mission.chapterLetterCount) }
         }
@@ -528,41 +548,71 @@ final class GameProgressManager: ObservableObject {
         guard snapshot.activeGameID == id,
               wonGames.contains(where: { $0.activeGameID == id }) else { return }
         saveWonGame(snapshot)
+        // The archive may still point to the current board. Keep that copy current
+        // without touching an active party with a different ID.
+        if loadProgress(pathMode: snapshot.pathMode)?.activeGameID == id { store(snapshot) }
+    }
+
+    private func recoveredVictory(_ snapshot: GameSnapshot, originalData: Data?) -> GameSnapshot? {
+        guard snapshot.activeGameID == nil else { return Self.identifyVictory(snapshot) }
+        // WS-009 derived IDs directly from the original JSON bytes.
+        if let originalData, let previous = wonGame(id: Self.snapshotID(originalData)),
+           let id = previous.activeGameID {
+            return snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog)
+        }
+        let placeholder = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let normalized = snapshot.recordingVictory(id: placeholder, showWinDialog: false)
+        if let reference = try? encoder.encode(normalized),
+           let existing = wonGames.first(where: { entry in
+               guard entry.letters == snapshot.letters, entry.score == snapshot.score,
+                     entry.pathMode == snapshot.pathMode, entry.tutorialMission == snapshot.tutorialMission else { return false }
+               let comparable = entry.recordingVictory(id: placeholder, showWinDialog: false)
+               return (try? encoder.encode(comparable)) == reference
+           }), let id = existing.activeGameID {
+            return snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog)
+        }
+        return Self.identifyVictory(snapshot)
+    }
+
+    private static func snapshotID(_ bytes: Data) -> UUID {
+        UUID(uuid: Array(SHA256.hash(data: bytes)).withUnsafeBytes { $0.loadUnaligned(as: uuid_t.self) })
+    }
+
+    private static func identifyVictory(_ snapshot: GameSnapshot) -> GameSnapshot? {
+        let id: UUID
+        if let existing = snapshot.activeGameID {
+            id = existing
+        } else {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            guard let bytes = try? encoder.encode(snapshot) else { return nil }
+            id = snapshotID(bytes)
+        }
+        return snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog)
     }
 
     private func saveWonGame(_ snapshot: GameSnapshot) {
-        guard Self.isArchivable(snapshot), snapshot.victoryRegistered else { return }
-        let id = snapshot.activeGameID ?? UUID()
-        let archived = snapshot.activeGameID == nil
-            ? snapshot.recordingVictory(id: id, showWinDialog: snapshot.showWinDialog) : snapshot
-        if let index = wonGames.firstIndex(where: { $0.activeGameID == id }) {
-            wonGames[index] = archived
+        guard let id = snapshot.activeGameID, Self.isArchivable(snapshot), snapshot.victoryRegistered else { return }
+        var updated = wonGames
+        if let index = updated.firstIndex(where: { $0.activeGameID == id }) {
+            updated[index] = snapshot
         } else {
-            wonGames.append(archived)
+            updated.append(snapshot)
         }
-        wonGames.sort(by: Self.archiveSort)
-        if let data = try? JSONEncoder().encode(wonGames) { defaults.set(data, forKey: wonGamesKey) }
+        guard let data = try? JSONEncoder().encode(updated) else { return }
+        defaults.set(data, forKey: wonGamesKey)
+        wonGames = updated
     }
 
     private static func isArchivable(_ snapshot: GameSnapshot) -> Bool {
+        guard AtlasJourney.chapterCounts.contains(snapshot.letters.count), !snapshot.validWords.isEmpty else { return false }
         switch snapshot.pathMode {
-        case .tutorial:
-            return snapshot.tutorialMission != nil && !snapshot.letters.isEmpty
-                && !snapshot.validWords.isEmpty && !snapshot.foundWords.isEmpty
-        case .guidedFive:
-            return false
-        default:
-            return true
+        case .tutorial: return snapshot.tutorialMission != nil && !snapshot.foundWords.isEmpty
+        case .guidedFive: return false
+        default: return true
         }
-    }
-
-    private static func archiveSort(_ lhs: GameSnapshot, _ rhs: GameSnapshot) -> Bool {
-        let lhsSolved = lhs.seedWordFound == true
-        let rhsSolved = rhs.seedWordFound == true
-        if lhsSolved != rhsSolved { return lhsSolved }
-        if lhsSolved, lhs.seedWord != rhs.seedWord { return (lhs.seedWord ?? "") < (rhs.seedWord ?? "") }
-        if lhs.letters.count != rhs.letters.count { return lhs.letters.count < rhs.letters.count }
-        return (lhs.activeGameID?.uuidString ?? "") < (rhs.activeGameID?.uuidString ?? "")
     }
 
     func loadProgress(pathMode: GamePathMode? = nil) -> GameSnapshot? {
