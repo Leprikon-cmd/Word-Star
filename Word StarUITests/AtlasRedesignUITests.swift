@@ -48,6 +48,52 @@ final class AtlasRedesignUITests: XCTestCase {
         }
     }
 
+    @MainActor func testDenseTargetsAcceptEdgeStartAndCollectSevenAndNineLetterWords() throws {
+        for (count, answer) in [(7, "деревня"), (9, "мороженое")] {
+            let app = launch(["--atlas-screen", "game", "--atlas-state", "layout-answer",
+                              "--atlas-count", "\(count)", "--atlas-trace-diagnostic"])
+            let field = element("atlas-letter-field", in: app)
+            XCTAssertTrue(field.waitForExistence(timeout: 40))
+            let tiles = AtlasTriangleUITest.tiles(in: app, count: count)
+            XCTAssertTrue(tiles.allSatisfy(\.exists))
+            for tile in tiles {
+                XCTAssertEqual(tile.frame.width, 59, accuracy: 1)
+                XCTAssertEqual(tile.frame.height, 59, accuracy: 1)
+            }
+            capture("ws005-" + String(count) + "-letter-targets", app: app)
+
+            var used = Set<Int>()
+            let ordered = try answer.map { letter -> XCUIElement in
+                let match = tiles.enumerated().first { index, tile in
+                    !used.contains(index) && tile.label.lowercased() == String(letter)
+                }
+                let pair = try XCTUnwrap(match, "Missing tile for \(letter)")
+                used.insert(pair.offset)
+                return pair.element
+            }
+            let first = ordered[0].frame
+            let boardCenter = CGPoint(x: field.frame.midX, y: field.frame.midY)
+            let center = CGPoint(x: first.midX, y: first.midY)
+            let dx = center.x - boardCenter.x
+            let dy = center.y - boardCenter.y
+            let length = hypot(dx, dy)
+            let edgeStart = CGPoint(x: center.x + dx / length * 24,
+                                    y: center.y + dy / length * 24)
+            var route = [edgeStart, center]
+            for tile in ordered.dropFirst() {
+                route.append(boardCenter)
+                route.append(CGPoint(x: tile.frame.midX, y: tile.frame.midY))
+            }
+            try AtlasSimulatorTouchPath.send(route)
+
+            let words = element("atlas-word-list", in: app)
+            XCTAssertTrue(words.waitForExistence(timeout: 5))
+            XCTAssertTrue(words.label.contains("Найдено 1 из"), String(count) + "-letter edge-start swipe did not collect " + answer + ": " + words.label)
+            capture("ws005-" + String(count) + "-letter-word-collected", app: app)
+            app.terminate()
+        }
+    }
+
     @MainActor func testMissionTwoDoesNotOpenWithClockwiseReadyAnswer() {
         let app = launch(["--atlas-screen", "campaign-mission", "--atlas-campaign-mission", "2", "--atlas-no-save"])
         let field = element("atlas-letter-field", in: app)

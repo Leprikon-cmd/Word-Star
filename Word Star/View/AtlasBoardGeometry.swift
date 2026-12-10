@@ -3,7 +3,8 @@ import Foundation
 struct AtlasBoardGeometry {
     let size: CGSize
     let count: Int
-    let hitRadius: CGFloat = 26
+    var hitRadius: CGFloat { count == 7 || count == 9 ? 29.5 : 26 }
+    var targetDiameter: CGFloat { hitRadius * 2 }
 
     static func clockwiseIndices(count: Int) -> [Int] {
         count == 5 ? [0, 3, 1, 4, 2] : Array(0..<count)

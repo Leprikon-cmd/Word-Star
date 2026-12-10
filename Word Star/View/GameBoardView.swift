@@ -177,12 +177,14 @@ struct AtlasLetterField: View {
                 ForEach(letters.indices, id: \.self) { index in
                     let active = selection.indices.last == index
                     let hintStep = guidedHintRoute.firstIndex(of: index)
+                    let glyphSizeAdjustment: CGFloat = letters.count == 7 || letters.count == 9 ? 7 : 0
                     AtlasGlowingGlyph(
                         text: String(letters[index]).uppercased(),
-                        font: .system(size: min(glyphSize, 36), weight: active ? .semibold : .medium),
+                        font: .system(size: min(glyphSize, 36) + glyphSizeAdjustment,
+                                      weight: active ? .semibold : .medium),
                         isActive: active
                     )
-                    .frame(width: 52, height: 52).contentShape(Circle())
+                    .frame(width: geometry.targetDiameter, height: geometry.targetDiameter).contentShape(Circle())
                     .overlay {
                         if let hintStep {
                             ZStack(alignment: .topTrailing) {

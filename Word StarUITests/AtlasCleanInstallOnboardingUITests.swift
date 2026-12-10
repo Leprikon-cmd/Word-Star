@@ -78,7 +78,7 @@ import ObjectiveC.runtime
 /// XCTest's public coordinate drag only accepts one straight segment. This
 /// simulator-only shim sends a single continuous touch with intermediate points
 /// to the XCTest event service, with no app or model test entry point.
-@MainActor private enum AtlasSimulatorTouchPath {
+@MainActor enum AtlasSimulatorTouchPath {
     static func send(_ points: [CGPoint]) throws {
 #if targetEnvironment(simulator)
         let start = try XCTUnwrap(points.first)
