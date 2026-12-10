@@ -94,7 +94,7 @@ final class GameViewModel: ObservableObject {
                 saved.foundWords.contains($0) || (saved.seedWordFound ?? false)
             } ?? false
             isLevelPassed = saved.isLevelPassed
-            showWinDialog = saved.showWinDialog && !(isViewingArchivedGame && saved.pathMode == .tutorial)
+            showWinDialog = saved.showWinDialog && !isViewingArchivedGame
             victoryRegistered = saved.victoryRegistered
             challengeBonusGranted = saved.challengeBonusGranted ?? false
             tutorialIndependentWordFound = saved.hasTutorialIndependentWordAfterSON
@@ -138,7 +138,7 @@ final class GameViewModel: ObservableObject {
                 isLevelPassed = true
             }
 
-            if !isViewingArchivedGame && saved.isLegacy {
+            if !isViewingArchivedGame && saved.isLegacy && !saved.victoryRegistered {
                 // Preserve the established migration result for old snapshots
                 // that lack enough metadata to calculate a safe new threshold.
                 let completed = hasAttainableVictoryThreshold
@@ -150,8 +150,7 @@ final class GameViewModel: ObservableObject {
                       !isSurrendered, !victoryRegistered, meetsCompletionCondition() {
                 checkLevelCompletion(tutorialGoalWasReached: false)
                 saveProgress()
-            }
-            if !saved.isLegacy, let correctedLetters {
+            } else if let correctedLetters {
                 progressManager.saveCorrectedLayout(from: saved, letters: correctedLetters,
                                                     archivedGameID: archivedGameID)
             }
@@ -389,13 +388,11 @@ final class GameViewModel: ObservableObject {
                                     tutorialGoalReached: tutorialGoalReached,
                                     tutorialIndependentWordFound: tutorialIndependentWordFound,
                                     activeGameID: activeGameID)
-        progressManager.saveProgress(snapshot, archivedGameID: archivedGameID)
-        guard !isViewingArchivedGame, pathMode == .tutorial, victoryRegistered,
-              let tutorialMission else { return }
-        let wasOpen = tutorialProgressManager.openMission == tutorialMission
-        guard hasRecordedTutorialVictory || (wasOpen && tutorialGoalReached) else { return }
-        progressManager.archiveCampaignWin(snapshot)
-        if wasOpen {
+        let wasOpen = pathMode == .tutorial && tutorialProgressManager.openMission == tutorialMission
+        let confirmed = pathMode == .tutorial && victoryRegistered
+            && (hasRecordedTutorialVictory || (wasOpen && tutorialGoalReached))
+        progressManager.saveProgress(snapshot, archivedGameID: archivedGameID, campaignVictoryConfirmed: confirmed)
+        if !isViewingArchivedGame, wasOpen, confirmed, let tutorialMission {
             tutorialProgressManager.finishLesson(tutorialMission)
             if [5, 15, 25].contains(tutorialMission.rawValue) {
                 journeyProgressManager.unlockNext(after: tutorialMission.chapterLetterCount)

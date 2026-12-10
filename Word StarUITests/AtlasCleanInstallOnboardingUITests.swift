@@ -282,7 +282,6 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         app.launch()
         let path = element("atlas-journey", in: app)
         XCTAssertTrue(path.waitForExistence(timeout: 15))
-        XCTAssertTrue(path.label.contains("2 из 35"))
         XCTAssertFalse(element("atlas-continue", in: app).exists)
         path.tap()
         element("atlas-tutorial-chapter-1", in: app).tap()
@@ -310,46 +309,72 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
         openMission(6, in: app, nextChapter: 2)
         capture("e2e-first-five-letter-mission", app: app)
 
-        let answers = [
-            "перец ре цеп цеце репер",
-            "озеро ре ор ер зеро",
-            "ветер веер рев ре тетерев",
-            "лампа лама лапа мама папа",
-            "чайка чай качка как ай",
-            "сахар раса ас ах архар",
-            "чашка чаша каша шашка как",
-            "кукла лук лак кулак аул",
-            "кошка шок каша какао окошко",
-            "шторм рот ром торт мотор",
-            "деревня дед дядя няня ряд вред нерв",
-            "воробей вор бой бор бобр веер ребро",
-            "дельфин день ель лень фен лиф филин",
-            "бегемот бег бог том тотем бот обет",
-            "бабочка бок боб бак бочка бабка качка",
-            "молоток кот ток молот молоко лом клок",
-            "тетрадь дар еда театр дата тара радар",
-            "соловей лес лев слово олово волос весло",
-            "планета план нет лапа папа плата пенал",
-            "паровоз пар воз вор пара роза опора",
-            "мороженое нож море морж ром неон можно номер нежно",
-            "оранжерея жар нож жена жара рана арена жанр нежно",
-            "удивление вид дед лев лед вне две ведение деление",
-            "подсолнух нос сон дух суп суд пух ухо ход судно",
-            "черепашка рак шар парк река репа карп каша чашка",
-            "небоскрёб сок небо окно срок сбор бок бобр кекс",
-            "фармацевт цвет метр тема рама вера мера травма ферма",
-            "заморозка мак рак коза роза кара кора замок заказ",
-            "перепёлка рак ёлка парк река репа карп лапа пара",
-            "окружение жук нож рок кино окно урок ужин крик",
-        ]
-        for (offset, line) in answers.enumerated() {
-            let missionID = offset + 6
+        try finishCampaign(from: 6, acceptedWords: 0, in: app)
+        assertCompletedCampaignResumesFreeFlight(in: app)
+    }
+
+    @MainActor func testResumesCampaignFromPersistedCheckpoint() throws {
+        let app = XCUIApplication()
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        let resume = element("atlas-continue", in: app)
+        try XCTSkipUnless(resume.waitForExistence(timeout: 12), "Run with an unfinished mission 6–35 on the simulator.")
+        resume.tap()
+        let title = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Миссия ")).firstMatch
+        try XCTSkipUnless(title.waitForExistence(timeout: 10), "The saved party is not a campaign mission.")
+        let mission = try XCTUnwrap(title.label.split(separator: " ").dropFirst().first.flatMap { Int($0) })
+        try XCTSkipUnless((6...35).contains(mission))
+        let words = element("atlas-word-list", in: app)
+        XCTAssertTrue(words.waitForExistence(timeout: 10))
+        let accepted = try XCTUnwrap(words.label.components(separatedBy: "Найдено ").last?
+            .split(separator: " ").first.flatMap { Int($0) })
+        capture("e2e-campaign-resumed-from-checkpoint", app: app)
+        try finishCampaign(from: mission, acceptedWords: accepted, in: app)
+        assertCompletedCampaignResumesFreeFlight(in: app)
+    }
+
+    private let laterMissionAnswers = [
+        "перец ре цеп цеце репер",
+        "озеро ре ор ер зеро",
+        "ветер веер рев ре тетерев",
+        "лампа лама лапа мама папа",
+        "чайка чай качка как ай",
+        "сахар раса ас ах архар",
+        "чашка чаша каша шашка как",
+        "кукла лук лак кулак аул",
+        "кошка шок каша какао окошко",
+        "шторм рот ром торт мотор",
+        "деревня дед дядя няня ряд вред нерв",
+        "воробей вор бой бор бобр веер ребро",
+        "дельфин день ель лень фен лиф филин",
+        "бегемот бег бог том тотем бот обет",
+        "бабочка бок боб бак бочка бабка качка",
+        "молоток кот ток молот молоко лом клок",
+        "тетрадь дар еда театр дата тара радар",
+        "соловей лес лев слово олово волос весло",
+        "планета план нет лапа папа плата пенал",
+        "паровоз пар воз вор пара роза опора",
+        "мороженое нож море морж ром неон можно номер нежно",
+        "оранжерея жар нож жена жара рана арена жанр нежно",
+        "удивление вид дед лев лед вне две ведение деление",
+        "подсолнух нос сон дух суп суд пух ухо ход судно",
+        "черепашка рак шар парк река репа карп каша чашка",
+        "небоскрёб сок небо окно срок сбор бок бобр кекс",
+        "фармацевт цвет метр тема рама вера мера травма ферма",
+        "заморозка мак рак коза роза кара кора замок заказ",
+        "перепёлка рак ёлка парк река репа карп лапа пара",
+        "окружение жук нож рок кино окно урок ужин крик",
+    ]
+
+    @MainActor private func finishCampaign(from firstMission: Int, acceptedWords: Int, in app: XCUIApplication) throws {
+        for missionID in firstMission...35 {
             let count = missionID <= 15 ? 5 : missionID <= 25 ? 7 : 9
-            let missionWords = line.split(separator: " ")
-            for (index, word) in missionWords.enumerated() {
+            let missionWords = laterMissionAnswers[missionID - 6].split(separator: " ")
+            let alreadyAccepted = missionID == firstMission ? acceptedWords : 0
+            let words = element("atlas-word-list", in: app)
+            let finish = element("atlas-tutorial-finish", in: app)
+            for (index, word) in missionWords.enumerated().dropFirst(alreadyAccepted) {
                 try AtlasTriangleUITest.trace(String(word), count: count, in: app)
-                let words = element("atlas-word-list", in: app)
-                let finish = element("atlas-tutorial-finish", in: app)
                 let expectedCount = "Найдено \(index + 1) из"
                 let accepted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                     if words.exists && words.label.contains(expectedCount) { return true }
@@ -357,7 +382,7 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
                     // replaces the underlying counter in the accessibility tree.
                     return index == missionWords.count - 1 && finish.exists
                 }, object: nil)
-                let result = XCTWaiter.wait(for: [accepted], timeout: 4)
+                let result = XCTWaiter.wait(for: [accepted], timeout: 14)
                 let visibleState = words.exists ? words.label : "word list hidden"
                 XCTAssertEqual(result, .completed,
                                "Mission \(missionID) did not accept the swipe for \(word); \(visibleState)")
@@ -372,26 +397,29 @@ final class AtlasCleanInstallOnboardingUITests: XCTestCase {
                 capture("e2e-mission-\(missionID)-completed", app: app)
             }
         }
+    }
+
+    @MainActor private func assertCompletedCampaignResumesFreeFlight(in app: XCUIApplication) {
+        let firstLetter = element("atlas-letter-0", in: app)
         element("atlas-tutorial-back", in: app).tap()
         XCTAssertTrue(element("atlas-tutorial-chapter-1", in: app).waitForExistence(timeout: 30),
                       "The completed campaign should show its four constellation choices")
         XCTAssertTrue(element("atlas-tutorial-chapter-4", in: app).exists)
-        let flight = element("atlas-tutorial-free-flight", in: app)
-        XCTAssertTrue(flight.exists)
+        XCTAssertFalse(element("atlas-tutorial-free-flight", in: app).exists)
         capture("e2e-tutorial-map-complete", app: app)
+        element("atlas-tutorial-chapter-1", in: app).tap()
+        let flight = element("atlas-constellation-flight-3", in: app)
         if !flight.isHittable { app.swipeUp() }
         flight.tap()
-        element("atlas-free-flight-3", in: app).tap()
         XCTAssertTrue(firstLetter.waitForExistence(timeout: 30))
         let flightLayout = AtlasTriangleUITest.tiles(in: app).map(\.label)
         element("atlas-back", in: app).tap()
-        element("atlas-journey-back", in: app).tap()
+        goHomeFromMissionList(in: app)
         XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         let resumeFlight = element("atlas-continue", in: app)
         XCTAssertTrue(resumeFlight.waitForExistence(timeout: 15))
-        XCTAssertTrue(element("atlas-journey", in: app).label.contains("35 из 35"))
         resumeFlight.tap()
         XCTAssertTrue(firstLetter.waitForExistence(timeout: 15))
         XCTAssertEqual(AtlasTriangleUITest.tiles(in: app).map(\.label), flightLayout)

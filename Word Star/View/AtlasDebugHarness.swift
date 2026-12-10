@@ -11,7 +11,6 @@ struct AtlasDebugHarness: View {
     private let journey: JourneyProgressManager
     private let tutorial: TutorialProgressManager
     private let initialPath: [Screen]
-    private let showProgressTab: Bool
     private let largeText: Bool
 
     init(arguments: [String]) {
@@ -251,31 +250,22 @@ struct AtlasDebugHarness: View {
         switch value("--atlas-screen") ?? "game" {
         case "campaign-mission":
             initialPath = selectedCampaignMission.map { [.tutorialGame(mission: $0.rawValue)] } ?? []
-            showProgressTab = false
         case "tutorial-campaign-complete":
             initialPath = [.tutorial, .tutorialGame(mission: AtlasTutorialMission.freeFlight.rawValue)]
-            showProgressTab = false
         case "tutorial-first-goal", "tutorial-first-move":
             initialPath = [.tutorialGame(mission: AtlasTutorialMission.firstStars.rawValue)]
-            showProgressTab = false
         case "guided-five-goal", "guided-five-full":
             initialPath = [.guidedFiveGame]
-            showProgressTab = false
         case "free-three-won":
             initialPath = [.tutorial, .resumeGame(pathMode: .freeThree)]
-            showProgressTab = false
         case "home":
             initialPath = []
-            showProgressTab = false
         case "map":
             initialPath = [.journey]
-            showProgressTab = false
         case "progress", "won-archive":
-            initialPath = []
-            showProgressTab = true
+            initialPath = [.wonGames]
         default:
             initialPath = [.game(forceNewGame: false)]
-            showProgressTab = false
         }
     }
 
@@ -285,8 +275,7 @@ struct AtlasDebugHarness: View {
                     statsManager: stats,
                     journeyProgressManager: journey,
                     tutorialProgressManager: tutorial,
-                    initialPath: initialPath,
-                    showProgressTab: showProgressTab)
+                    initialPath: initialPath)
             .dynamicTypeSize(largeText ? .accessibility3 : .large)
             .onDisappear { defaults.removePersistentDomain(forName: suite) }
     }

@@ -20,56 +20,71 @@ struct StartView: View {
             AtlasSky()
             GeometryReader { proxy in
                 ScrollView {
-                    VStack(spacing: 26) {
-                        HStack {
-                            Spacer()
-                            Button { onNavigate(.settings) } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44) }
-                                .accessibilityLabel("Настройки").accessibilityIdentifier("atlas-settings")
-                        }
-                        VStack(spacing: 12) {
-                            Text("Атлас слов")
-                                .font(.custom("CormorantGaramond-Regular", size: 48, relativeTo: .largeTitle))
-                                .multilineTextAlignment(.center)
-                            Text("Находите слова.\nСобирайте своё созвездие.")
-                                .font(.body).multilineTextAlignment(.center).foregroundStyle(AtlasTheme.secondary)
-                        }
-                        Spacer(minLength: 12)
-                        VStack(spacing: 14) {
-                            if let saved {
-                                Button { onNavigate(.resumeGame(pathMode: saved.pathMode)) } label: {
-                                    VStack(spacing: 5) {
-                                        Text("Продолжить")
-                                        Text(savedPathName(saved))
-                                            .font(.caption.weight(.medium))
-                                        Text("Найдено \(saved.foundWords.count) из \(saved.validWords.count)").font(.caption)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(AtlasContinueButtonStyle()).accessibilityIdentifier("atlas-continue")
+                    VStack(spacing: 0) {
+                        Text("Атлас слов")
+                            .font(.custom("CormorantGaramond-Regular", size: 52, relativeTo: .largeTitle))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 26)
+                        if let saved {
+                            Button { onNavigate(.resumeGame(pathMode: saved.pathMode)) } label: {
+                                Text("Продолжить")
+                                    .font(.custom("CormorantGaramond-Regular", size: 25, relativeTo: .title2))
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .padding(.horizontal, 12)
+                                    .overlay(Capsule().strokeBorder(AtlasTheme.gold.opacity(0.82)))
+                                    .background(AtlasTheme.night.opacity(0.64), in: Capsule())
+                                    .contentShape(Rectangle())
                             }
-                            Button { onNavigate(.tutorial) } label: {
-                                VStack(spacing: 5) {
-                                    Label("Путь созвездий", systemImage: "sparkles")
-                                    Text("\(tutorialProgressManager.campaignCompletionCount) из 35 миссий")
-                                        .font(.caption.weight(.medium))
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(AtlasButtonStyle())
-                            .accessibilityIdentifier("atlas-journey")
+                            .buttonStyle(.plain)
+                            .accessibilityHint(savedPathName(saved))
+                            .accessibilityIdentifier("atlas-continue")
+                            .padding(.bottom, 16)
                         }
-                        .frame(maxWidth: 420)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
+                            homeTile("Созвездия", icon: .constellation, screen: .tutorial, id: "atlas-journey")
+                            homeTile("Мои слова", icon: .book, screen: .foundWords, id: "atlas-home-words")
+                            homeTile("Пройденные партии", icon: .archive, screen: .wonGames, id: "atlas-home-archive")
+                            homeTile("Настройки", icon: .settings, screen: .settings, id: "atlas-settings")
+                        }
                     }
-                    .padding(24)
-                    .padding(.bottom, 88)
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 24)
+                    .padding(.bottom, 16)
                     .frame(minHeight: proxy.size.height)
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollIndicators(.hidden)
             }
         }
         .foregroundStyle(AtlasTheme.ivory)
         .tint(AtlasTheme.ivory)
+        .preferredColorScheme(.dark)
         .onAppear { saved = resumableGame }
         .onChange(of: tutorialProgressManager.completedMissions) { _ in saved = resumableGame }
+        .onReceive(progressManager.$wonGames) { _ in saved = resumableGame }
+    }
+
+    private func homeTile(_ title: String, icon: AtlasHomeIcon, screen: Screen, id: String) -> some View {
+        Button { onNavigate(screen) } label: {
+            VStack(spacing: 4) {
+                icon.frame(width: 65, height: 45).accessibilityHidden(true)
+                Text(title)
+                    .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title3))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 122)
+            .background(AtlasTheme.surface.opacity(0.70), in: RoundedRectangle(cornerRadius: 19))
+            .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(AtlasTheme.secondary.opacity(0.65)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private func savedPathName(_ snapshot: GameSnapshot) -> String {
@@ -83,127 +98,94 @@ struct StartView: View {
     }
 }
 
-private struct AtlasContinueButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 8) {
-            configuration.label
-            Capsule()
-                .fill(AtlasTheme.gold.opacity(0.66))
-                .frame(width: 26, height: 2)
-                .accessibilityHidden(true)
-        }
-        .font(.body.weight(.semibold))
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .foregroundStyle(AtlasTheme.ivory)
-        .background(AtlasTheme.surface.opacity(reduceTransparency ? 1 : 0.9), in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24)
-            .strokeBorder(AtlasTheme.gold.opacity(0.68), lineWidth: 1.1))
-        .opacity(configuration.isPressed ? 0.72 : 1)
-    }
-}
-
 struct CampaignMissionsView: View {
     let chapter: Int
     let progressManager: GameProgressManager
     @ObservedObject var progress: TutorialProgressManager
     var onNavigate: (Screen) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            Image("AtlasMapEngraving").resizable().scaledToFill().ignoresSafeArea()
-            AtlasSky().opacity(0.55).ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Button { dismiss() } label: {
-                        Label("К созвездиям", systemImage: "chevron.left").frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("atlas-tutorial-back")
-                    campaignMissionList(chapter)
-                }
-                .padding(24)
-                .frame(maxWidth: 620, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-        }
-        .foregroundStyle(AtlasTheme.ivory)
-        .tint(AtlasTheme.ivory)
-        .toolbar(.hidden, for: .navigationBar)
-    }
-
-    @ViewBuilder private func campaignMissionList(_ chapter: Int) -> some View {
         let count = AtlasJourney.chapterCounts[chapter - 1]
-        Text(AtlasJourney.chapterTitle(count))
-            .font(.custom("CormorantGaramond-Regular", size: 38, relativeTo: .largeTitle))
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("atlas-mission-list-title")
-        Text("\(AtlasJourney.letterCountLabel(count)) · \(AtlasJourney.campaignMissions(inChapter: chapter).count) миссий")
-            .font(.subheadline).tracking(1.1).foregroundStyle(AtlasTheme.secondary)
-        if progress.isFreeFlightUnlocked(letterCount: count) {
-            Button { onNavigate(.freeFlight(letterCount: count)) } label: {
-                Label("Свободный полёт · \(AtlasJourney.letterCountLabel(count))", systemImage: "sparkle")
-            }
-            .buttonStyle(AtlasButtonStyle(primary: true))
-            .accessibilityIdentifier("atlas-constellation-flight-\(count)")
-        }
-        ForEach(AtlasJourney.campaignMissions(inChapter: chapter), id: \.rawValue) { mission in
-            missionCard(mission)
-        }
-    }
-
-    @ViewBuilder private func missionCard(_ mission: AtlasTutorialMission) -> some View {
-        let isOpen = progress.openMission == mission || progress.completedMissions.contains(mission.rawValue)
+        let missions = AtlasJourney.campaignMissions(inChapter: chapter)
         let saved = progressManager.loadProgress(pathMode: .tutorial)
-        let matchingBoard = saved?.matchesTutorialBoard(mission) == true
-        let legacySavedParty = saved?.tutorialMission == mission && !matchingBoard
-        let canResume = saved?.canResumeTutorial(mission) == true
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                AtlasGlowingGlyph(text: progress.completedMissions.contains(mission.rawValue) ? "✦" : "\(mission.rawValue)",
-                                  font: .system(size: 21, weight: .light))
-                    .frame(width: 36, height: 36)
-                Text(missionTitle(mission)).font(.title3.weight(.medium))
-                Spacer()
-                if progress.completedMissions.contains(mission.rawValue) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(AtlasTheme.gold)
-                } else if !isOpen {
-                    Image(systemName: "lock.fill").foregroundStyle(AtlasTheme.secondary)
+        AtlasNightPage(title: AtlasJourney.chapterTitle(count), backID: "atlas-tutorial-back") {
+            Text(AtlasJourney.letterCountLabel(count))
+                .font(.subheadline)
+                .foregroundStyle(AtlasTheme.secondary)
+                .accessibilityIdentifier("atlas-mission-list-title")
+            VStack(spacing: 0) {
+                ForEach(Array(missions.enumerated()), id: \.element.rawValue) { index, mission in
+                    missionRow(mission, number: index + 1, saved: saved)
+                    AtlasNightDivider()
                 }
-            }
-            Text(AtlasJourney.letterCountLabel(mission.chapterLetterCount))
-                .font(.caption.weight(.medium)).tracking(3).foregroundStyle(AtlasTheme.gold)
-            Text(mission.goalDescription).font(.body).fixedSize(horizontal: false, vertical: true)
-            if legacySavedParty {
-                Text("Старая партия сохранится отдельно перед началом этой загадки.")
-                    .font(.caption).foregroundStyle(AtlasTheme.gold)
-            }
-            if isOpen && !progress.completedMissions.contains(mission.rawValue) {
-                Button(canResume ? "Продолжить" : "Начать миссию") {
-                    onNavigate(.tutorialGame(mission: mission.rawValue))
+                if progress.isFreeFlightUnlocked(letterCount: count) {
+                    Button { onNavigate(.freeFlight(letterCount: count)) } label: {
+                        AtlasNightRow(title: "Свободный полёт")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("atlas-constellation-flight-\(count)")
+                } else {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Свободный полёт").font(.body)
+                            Text("После \(missions.count) миссий").font(.subheadline)
+                        }
+                    } icon: {
+                        Image(systemName: "lock").accessibilityHidden(true)
+                    }
+                    .foregroundStyle(AtlasTheme.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, minHeight: 49, alignment: .leading)
                 }
-                .buttonStyle(AtlasButtonStyle(primary: true))
-                .accessibilityIdentifier(canResume ? "atlas-tutorial-resume-\(mission.rawValue)" : "atlas-tutorial-start-\(mission.rawValue)")
+                AtlasNightDivider()
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AtlasTheme.night.opacity(0.72), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(AtlasTheme.ivory.opacity(0.2), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("atlas-mission-card-\(mission.rawValue)")
     }
 
-    private func missionTitle(_ mission: AtlasTutorialMission) -> String {
-        switch mission {
-        case .firstStars: "Первые слова"
-        case .arch: "Загадка для гостей"
-        default: mission.displayTitle
+    @ViewBuilder private func missionRow(_ mission: AtlasTutorialMission, number: Int, saved: GameSnapshot?) -> some View {
+        let completed = progress.completedMissions.contains(mission.rawValue)
+        if progress.openMission == mission {
+            let canResume = saved?.canResumeTutorial(mission) == true
+            VStack(alignment: .leading, spacing: 6) {
+                Button { onNavigate(.tutorialGame(mission: mission.rawValue)) } label: {
+                    missionLabel(number, symbol: "chevron.right", color: AtlasTheme.gold)
+                        .background(AtlasTheme.surface.opacity(0.62), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.gold.opacity(0.82)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(canResume ? "Продолжить миссию" : "Начать миссию")
+                .accessibilityIdentifier(canResume ? "atlas-tutorial-resume-\(mission.rawValue)" : "atlas-tutorial-start-\(mission.rawValue)")
+                if saved?.tutorialMission == mission, saved?.matchesTutorialBoard(mission) == false {
+                    Text("Старая партия сохранится отдельно.")
+                        .font(.caption)
+                        .foregroundStyle(AtlasTheme.gold)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("atlas-mission-card-\(mission.rawValue)")
+        } else {
+            missionLabel(number, symbol: completed ? "checkmark" : "lock",
+                         color: completed ? AtlasTheme.gold : AtlasTheme.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Миссия \(number), \(completed ? "пройдена" : "закрыта")")
+                .accessibilityIdentifier("atlas-mission-card-\(mission.rawValue)")
         }
+    }
+
+    private func missionLabel(_ number: Int, symbol: String, color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkle").foregroundStyle(color).accessibilityHidden(true)
+            Text("Миссия \(number)")
+                .font(.custom("CormorantGaramond-Regular", size: 25, relativeTo: .title2))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 }
 
@@ -212,7 +194,6 @@ struct JourneyMapView: View {
     @ObservedObject private var stats: StatsManager
     @ObservedObject private var campaign: TutorialProgressManager
     private let showsCampaign: Bool
-    @State private var showsFreeFlightOptions = false
     @State private var pendingLaunch: JourneyLaunch?
     @State private var confirmReplacement = false
     @State private var savedSnapshot: GameSnapshot?
@@ -267,9 +248,6 @@ struct JourneyMapView: View {
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.dark)
         .onAppear { savedSnapshot = gameProgressManager.loadProgress() }
-        .sheet(isPresented: $showsFreeFlightOptions, onDismiss: handleChapterSheetDismissal) {
-            freeFlightOptions
-        }
         .sheet(item: $selectedChapter, onDismiss: handleChapterSheetDismissal) { selection in
             chapterSheet(selection.count)
         }
@@ -314,13 +292,7 @@ struct JourneyMapView: View {
                 mapChapter(count, index: index, width: width, height: height)
             }
 
-            if showsCampaign {
-                if !campaign.freeFlightLetterCounts.isEmpty {
-                    freeFlightButton.position(x: width * 0.5, y: height * 0.925)
-                }
-            } else {
-                freeGameControl(width: width, height: height)
-            }
+            if !showsCampaign { freeGameControl(width: width, height: height) }
 
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
@@ -360,9 +332,15 @@ struct JourneyMapView: View {
 
         return ZStack(alignment: .topLeading) {
             Button(action: action) {
-                AtlasJourneyConstellation(color: starColor, isWarm: index == 0 && isOpen)
-                    .frame(width: groupSize, height: groupSize)
-                    .contentShape(Rectangle())
+                if showsCampaign {
+                    AtlasMapObject(chapter: index + 1)
+                        .frame(width: width * 0.23, height: width * 0.20)
+                        .contentShape(Rectangle())
+                } else {
+                    AtlasJourneyConstellation(color: starColor, isWarm: index == 0 && isOpen)
+                        .frame(width: groupSize, height: groupSize)
+                        .contentShape(Rectangle())
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(showsCampaign
@@ -381,14 +359,22 @@ struct JourneyMapView: View {
                 }
                 HStack(spacing: 5) {
                     Button(action: action) {
-                        Text(AtlasJourney.chapterTitle(count))
-                            .font(.custom("CormorantGaramond-Regular", size: width * 0.042, relativeTo: .title3))
-                            .foregroundStyle(showsCampaign && !isOpen ? AtlasTheme.secondary : starColor.opacity(isOpen ? 0.98 : 0.60))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.vertical, showsCampaign ? 11 : 0)
-                            .frame(minHeight: showsCampaign ? 44 : nil, alignment: .center)
-                            .contentShape(Rectangle())
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(AtlasJourney.chapterTitle(count))
+                                .font(.custom("CormorantGaramond-Regular", size: width * 0.042, relativeTo: .title3))
+                                .foregroundStyle(showsCampaign && !isOpen ? AtlasTheme.secondary : starColor.opacity(isOpen ? 0.98 : 0.60))
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if showsCampaign {
+                                Text(AtlasJourney.letterCountLabel(count))
+                                    .font(.caption2)
+                                    .tracking(1)
+                                    .foregroundStyle(AtlasTheme.secondary)
+                            }
+                        }
+                        .padding(.vertical, showsCampaign ? 6 : 0)
+                        .frame(minHeight: showsCampaign ? 44 : nil, alignment: .center)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isHeader)
@@ -401,11 +387,13 @@ struct JourneyMapView: View {
                             .accessibilityLabel("Пройдено")
                     }
                 }
-                Text(AtlasJourney.letterCountLabel(count))
-                    .font(.custom("CormorantGaramond-Regular", size: width * 0.023, relativeTo: .caption))
-                    .tracking(1.5)
-                    .foregroundStyle(AtlasTheme.secondary.opacity(isOpen || showsCampaign ? 0.95 : 0.58))
-                    .accessibilityIdentifier("atlas-journey-count-\(count)")
+                if !showsCampaign {
+                    Text(AtlasJourney.letterCountLabel(count))
+                        .font(.custom("CormorantGaramond-Regular", size: width * 0.023, relativeTo: .caption))
+                        .tracking(1.5)
+                        .foregroundStyle(AtlasTheme.secondary.opacity(isOpen ? 0.95 : 0.58))
+                        .accessibilityIdentifier("atlas-journey-count-\(count)")
+                }
 
                 if isOpen && !showsCampaign {
                     Button(hasMatchingSave ? "Продолжить →" : "Начать →") {
@@ -438,62 +426,43 @@ struct JourneyMapView: View {
                     Label("Назад", systemImage: "chevron.left").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("atlas-journey-back")
-                Text("Путь созвездий").font(.largeTitle)
+                Text("Путь созвездий")
+                    .font(.custom("CormorantGaramond-Regular", size: 38, relativeTo: .largeTitle))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("atlas-campaign-title")
                 Text("\(campaign.campaignCompletionCount) из 35 миссий")
-                ForEach(Array(AtlasJourney.chapterCounts.enumerated()), id: \.element) { index, count in
-                    Button {
-                        onNavigate(.campaignMissions(chapter: index + 1))
-                    } label: {
-                        Label(AtlasJourney.chapterLabel(count), systemImage: "sparkles")
-                            .frame(minHeight: 44)
+                VStack(alignment: .leading, spacing: 26) {
+                    ForEach(Array(AtlasJourney.chapterCounts.enumerated()), id: \.element) { index, count in
+                        let open = { onNavigate(.campaignMissions(chapter: index + 1)) }
+                        HStack(spacing: 12) {
+                            Button(action: open) {
+                                AtlasMapObject(chapter: index + 1)
+                                    .frame(width: 64, height: 56)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(AtlasJourney.chapterTitle(count))
+                            .accessibilityIdentifier("atlas-tutorial-chapter-\(index + 1)")
+                            Button(action: open) {
+                                Text(AtlasJourney.chapterLabel(count))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("atlas-campaign-label-\(count)")
+                        }
                     }
-                    .accessibilityIdentifier("atlas-tutorial-chapter-\(index + 1)")
                 }
-                if !campaign.freeFlightLetterCounts.isEmpty { freeFlightButton }
+                .background(alignment: .leading) {
+                    AtlasMapTrail()
+                        .stroke(AtlasTheme.ivory.opacity(0.55), style: StrokeStyle(lineWidth: 0.8, dash: [1, 4]))
+                        .frame(width: 75)
+                        .accessibilityHidden(true)
+                }
             }
             .buttonStyle(.plain)
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var freeFlightButton: some View {
-        Button { showsFreeFlightOptions = true } label: {
-            Label("Свободный полёт", systemImage: "sparkle")
-                .frame(minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("atlas-tutorial-free-flight")
-    }
-
-    private var freeFlightOptions: some View {
-        NavigationStack {
-            List {
-                ForEach(campaign.freeFlightLetterCounts, id: \.self) { count in
-                    Button(AtlasJourney.letterCountLabel(count)) {
-                        pendingLaunch = .flight(count)
-                        showsFreeFlightOptions = false
-                    }
-                    .accessibilityIdentifier("atlas-free-flight-\(count)")
-                }
-                ForEach([GamePathMode.free, .freeThree], id: \.self) { mode in
-                    if let saved = gameProgressManager.loadProgress(pathMode: mode),
-                       saved.isUnfinished, saved.pathMode != .journey {
-                        Button("Продолжить · \(AtlasJourney.letterCountLabel(saved.letters.count))") {
-                            pendingLaunch = .resumeFlight(mode)
-                            showsFreeFlightOptions = false
-                        }
-                        .accessibilityIdentifier("atlas-free-flight-resume-\(mode.rawValue)")
-                    }
-                }
-            }
-            .navigationTitle("Свободный полёт")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     private func freeGameControl(width: CGFloat, height: CGFloat) -> some View {
@@ -688,13 +657,8 @@ struct JourneyMapView: View {
 
     private func handleChapterSheetDismissal() {
         guard pendingLaunch != nil else { return }
-        switch pendingLaunch {
-        case .resumeFlight, .flight:
-            confirmLaunch()
-        default:
-            if savedSnapshot != nil { confirmReplacement = true }
-            else { confirmLaunch() }
-        }
+        if savedSnapshot != nil { confirmReplacement = true }
+        else { confirmLaunch() }
     }
 
     private func isJourneySnapshot(_ snapshot: GameSnapshot) -> Bool {
@@ -718,10 +682,6 @@ struct JourneyMapView: View {
             onNavigate(.journeyGame(chapterLetterCount: count))
         case .free:
             onNavigate(.game(forceNewGame: true))
-        case .flight(let count):
-            onNavigate(.freeFlight(letterCount: count))
-        case .resumeFlight(let mode):
-            onNavigate(.resumeGame(pathMode: mode))
         }
         self.pendingLaunch = nil
     }
@@ -730,8 +690,6 @@ struct JourneyMapView: View {
 private enum JourneyLaunch {
     case chapter(Int)
     case free
-    case flight(Int)
-    case resumeFlight(GamePathMode)
 }
 
 private struct JourneyChapterSelection: Identifiable {
@@ -837,7 +795,7 @@ struct AtlasRulesView: View {
             VStack(alignment: .leading, spacing: 22) {
                 section("Составляйте слова", "Проведите пальцем по буквам, не отпуская экран. Повторно выбрать букву можно, если отвести палец от её зоны и вернуться к ней. Принимаются слова из набора текущего уровня.")
                 section("Список слов", "Откройте список кнопкой в верхней части игрового экрана. Найденные слова видны, остальные ответы скрыты. После сдачи раскрывается весь список. Нажмите на открытое слово, чтобы прочитать статью из выбранных словарей.")
-                section("Свободный полёт", "Каждый размер открывается на карте после всех миссий своего созвездия. Для 3 букв нужно пройти 5 миссий, для 5, 7 и 9 букв — по 10. Для победы на поле из 7 букв нужно набрать 200 ★ и найти не меньше 7 разных допустимых слов. На поле из 9 букв — 350 ★ и 9 слов. Для 3 и 5 букв действует показанный порог уровня.")
+                section("Свободный полёт", "Каждый размер открывается в своём созвездии после всех его миссий. Для 3 букв нужно пройти 5 миссий, для 5, 7 и 9 букв — по 10. Для победы на поле из 7 букв нужно набрать 200 ★ и найти не меньше 7 разных допустимых слов. На поле из 9 букв — 350 ★ и 9 слов. Для 3 и 5 букв действует показанный порог уровня.")
                 section("Путь созвездий", "На карте четыре созвездия и 35 миссий. В первом уроке соберите СОН по подсказке, затем найдите слово самостоятельно и наберите 10 ★. В остальных миссиях решите загадку и найдите нужное число разных слов. Пороги для 3, 5, 7 и 9 букв — 20, 45, 90 и 125 ★ соответственно.")
                 section("Очки", "За слово из 2–3 букв начисляется 5 очков, за 4 буквы — 10, за 5 — 20, за 6 — 30, за 7 — 50. За каждую следующую букву после семи начисляется ещё 10 очков. В свободной игре и прежних главах полный набор даёт ещё 5 очков за каждое допустимое слово.")
                 section("После победы", "Если остались допустимые слова, можно доиграть партию и получить обычные очки за новые ответы. Когда найдены все слова, бонус полного набора начисляется один раз. Команда «Сдаюсь» раскрывает ответы и отключает ввод; статьи слов доступны из списка.")
@@ -847,6 +805,7 @@ struct AtlasRulesView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .background(AtlasTheme.paper.ignoresSafeArea())
+        .toolbar(.visible, for: .navigationBar)
         .navigationTitle("Правила")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
@@ -877,58 +836,7 @@ struct AtlasRulesView: View {
     }
 }
 
-struct AtlasHelpView: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                NavigationLink {
-                    AtlasRulesView()
-                } label: {
-                    helpRow("Правила", detail: "Как находить слова и проходить главы", symbol: "text.book.closed")
-                }
-                .accessibilityIdentifier("atlas-help-rules")
-
-                NavigationLink {
-                    AtlasProjectView()
-                } label: {
-                    helpRow("О проекте", detail: "Игра и словарные источники", symbol: "sparkles")
-                }
-                .accessibilityIdentifier("atlas-help-project")
-            }
-            .padding(20)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .background(AtlasTheme.paper.ignoresSafeArea())
-        .navigationTitle("Справка")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(AtlasTheme.paper, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.light, for: .navigationBar)
-        .tint(AtlasTheme.ink)
-    }
-
-    private func helpRow(_ title: String, detail: String, symbol: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(AtlasTheme.paperSecondary)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(AtlasTheme.ink)
-                Text(detail).font(.subheadline).foregroundStyle(AtlasTheme.paperSecondary)
-            }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(AtlasTheme.paperSecondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(AtlasTheme.paperCard, in: RoundedRectangle(cornerRadius: 16))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-private struct AtlasProjectView: View {
+struct AtlasProjectView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -940,6 +848,7 @@ private struct AtlasProjectView: View {
             .frame(maxWidth: .infinity)
         }
         .background(AtlasTheme.paper.ignoresSafeArea())
+        .toolbar(.visible, for: .navigationBar)
         .navigationTitle("О проекте")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(AtlasTheme.paper, for: .navigationBar)

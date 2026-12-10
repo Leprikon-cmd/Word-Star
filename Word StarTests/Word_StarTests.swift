@@ -1438,6 +1438,91 @@ struct Word_StarTests {
         #expect(campaign.openMission == .mission07)
     }
 
+    @Test func savedWinMigrationRecoversOrdinarySlotsWithoutCreatingGamesFromCredits() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let stats = StatsManager(defaults: defaults)
+        campaign.complete(.firstStars)
+        stats.registerGame(level: "1", mode: .normal, won: true)
+
+        let lost = GameSnapshot(letters: Array("дом"), foundWords: ["до"], validWords: ["дом", "до"],
+                                score: 5, level: 1, isSurrendered: true, pathMode: .freeThree)
+        let won = GameSnapshot(letters: Array("карта"), foundWords: ["кат", "так", "ар"],
+                               validWords: ["кат", "так", "ар", "карта"], score: 15, level: 1,
+                               isSurrendered: true, victoryRegistered: true, seedWord: "карта")
+        defaults.set(try JSONEncoder().encode(lost), forKey: "free_three_progress_snapshot_v1")
+        defaults.set(try JSONEncoder().encode(won), forKey: "progress_snapshot_v1")
+
+        let progress = GameProgressManager(defaults: defaults)
+        progress.migrateSavedWins(campaign: campaign, journey: journey)
+        let recovered = try #require(progress.wonGames.first)
+        let id = try #require(recovered.activeGameID)
+        #expect(progress.wonGames.count == 1)
+        #expect(recovered.solvedSourceWord == nil)
+        #expect(recovered.isSurrendered)
+        #expect(progress.loadProgress()?.activeGameID == id)
+        #expect(progress.loadProgress(pathMode: .freeThree)?.isSurrendered == true)
+        #expect(progress.loadProgress(pathMode: .freeThree)?.activeGameID == nil)
+        #expect(stats.gameStats["1"]?[.normal]?.wins == 1)
+        #expect(campaign.completedMissions == [1])
+
+        let reopened = GameProgressManager(defaults: defaults)
+        reopened.migrateSavedWins(campaign: campaign, journey: journey)
+        #expect(reopened.wonGames.map(\.activeGameID) == [id])
+    }
+
+    @Test @MainActor func correctingOlderWinningBoardDoesNotOverwriteItsNewVictory() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = GameProgressManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: nil)
+        let id = UUID()
+        let words = ["карта", "кар", "кат", "ар", "ак", "так", "рак", "арт"]
+        progress.saveProgress(letters: Array("карта"), foundWords: Array(words.prefix(3)),
+                              validWords: words, score: 40, level: 1,
+                              seedWord: "карта", seedWordFound: true, activeGameID: id)
+
+        let model = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+        let active = try #require(progress.loadProgress())
+        let won = try #require(progress.wonGame(id: id))
+        #expect(!AtlasBoardGeometry.readsAnswerAroundBoard("карта", letters: model.letters))
+        #expect(active.letters == model.letters)
+        #expect(active.victoryRegistered)
+        #expect(active.activeGameID == id)
+        #expect(won.letters == active.letters)
+        #expect(won.score == 40)
+
+        let reopened = GameProgressManager(defaults: defaults)
+        _ = makeViewModel(dictionary: dictionary, progress: reopened, defaults: defaults)
+        #expect(reopened.wonGames.count == 1)
+        #expect(StatsManager(defaults: defaults).gameStats["1"]?[.normal]?.wins == 1)
+    }
+
+    @Test func rawLegacyBoardRequiresEvidenceOfItsHistoricalWin() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let progress = GameProgressManager(defaults: defaults)
+        let words = ["карта", "кат", "рак", "так", "акт", "ар"]
+        defaults.set(Array("карта").map(String.init), forKey: "progress_letters")
+        defaults.set(words, forKey: "progress_validWords")
+        defaults.set(Array(words.dropFirst()), forKey: "progress_foundWords")
+        defaults.set(100, forKey: "progress_score")
+        defaults.set(1, forKey: "progress_level")
+        progress.migrateSavedWins(campaign: campaign, journey: journey)
+        #expect(progress.wonGames.isEmpty)
+
+        defaults.set(Array(words.dropLast()), forKey: "progress_foundWords")
+        progress.migrateSavedWins(campaign: campaign, journey: journey)
+        #expect(progress.wonGames.count == 1)
+        #expect(progress.wonGames.first?.foundWords == Array(words.dropLast()))
+        #expect(progress.wonGames.first?.score == 100)
+        #expect(progress.loadProgress()?.isUnfinished == false)
+    }
+
     @Test func campaignMigrationImportsOnlyRetainedWinsAndIsIdempotent() throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -1459,7 +1544,7 @@ struct Word_StarTests {
         #expect(campaign.freeFlightLetterCounts == [3, 5, 7])
         #expect(campaign.openMission == .mission35)
 
-        progress.migrateCampaignWins(campaign: campaign, journey: journey)
+        progress.migrateSavedWins(campaign: campaign, journey: journey)
         let first = try #require(progress.wonGames.first)
         #expect(progress.wonGames.count == 1)
         #expect(first.letters == oldWin.letters)
@@ -1477,8 +1562,8 @@ struct Word_StarTests {
                                 pathMode: .tutorial, tutorialMission: mission)
         progress.saveProgress(last)
         let reopened = GameProgressManager(defaults: defaults)
-        reopened.migrateCampaignWins(campaign: campaign, journey: journey)
-        reopened.migrateCampaignWins(campaign: campaign, journey: journey)
+        reopened.migrateSavedWins(campaign: campaign, journey: journey)
+        reopened.migrateSavedWins(campaign: campaign, journey: journey)
         #expect(reopened.wonGames.count == 2)
         #expect(reopened.wonGame(id: try #require(first.activeGameID))?.letters == oldWin.letters)
         #expect(reopened.wonGames.first { $0.tutorialMission == mission }?.letters == last.letters)
