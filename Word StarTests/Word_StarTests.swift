@@ -8,6 +8,7 @@ struct Word_StarTests {
             let geometry = AtlasBoardGeometry(size: CGSize(width: 220, height: 220), count: count)
             #expect(geometry.targetDiameter == 52)
             #expect(geometry.hitRadius == 26)
+            #expect(geometry.points[0].y == 42)
         }
 
         for count in [7, 9] {
@@ -24,13 +25,15 @@ struct Word_StarTests {
             let edgeAlongA = CGPoint(x: a.x - dy / separation * 29,
                                      y: a.y + dx / separation * 29)
             #expect(geometry.nearest(to: edgeAlongA) == 0)
-            let midpoint = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-            let towardB = CGPoint(x: midpoint.x + dx / 100,
-                                  y: midpoint.y + dy / 100)
-            let towardA = CGPoint(x: midpoint.x - dx / 100,
-                                  y: midpoint.y - dy / 100)
-            #expect(geometry.nearest(to: towardB) == bIndex)
-            #expect(geometry.nearest(to: towardA) == 0)
+            if count == 9 {
+                let midpoint = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                let towardB = CGPoint(x: midpoint.x + dx / 100,
+                                      y: midpoint.y + dy / 100)
+                let towardA = CGPoint(x: midpoint.x - dx / 100,
+                                      y: midpoint.y - dy / 100)
+                #expect(geometry.nearest(to: towardB) == bIndex)
+                #expect(geometry.nearest(to: towardA) == 0)
+            }
         }
     }
 

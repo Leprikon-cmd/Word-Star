@@ -26,11 +26,27 @@ final class AtlasRedesignUITests: XCTestCase {
     @MainActor func testSevenAndNineLetterSavedLayoutsUsePhysicalRingOrder() {
         for (count, answer) in [(7, "деревня"), (9, "мороженое")] {
             let app = launch(["--atlas-screen", "game", "--atlas-state", "layout-answer",
-                              "--atlas-count", "\(count)"])
+                              "--atlas-count", "\(count)", "--atlas-journey"])
             let field = element("atlas-letter-field", in: app)
             XCTAssertTrue(field.waitForExistence(timeout: 40))
             let tiles = AtlasTriangleUITest.tiles(in: app, count: count)
             XCTAssertTrue(tiles.allSatisfy(\.exists))
+            let frames = tiles.map(\.frame)
+            let centers = frames.map { CGPoint(x: $0.midX, y: $0.midY) }
+            let distances = centers.indices.map { index in
+                let next = centers[(index + 1) % count]
+                return hypot(centers[index].x - next.x, centers[index].y - next.y)
+            }
+            XCTContext.runActivity(named: "WS005 geometry count=\(count) field=\(field.frame) neighbor=\(distances.min()!) frames=\(frames)") { _ in }
+            XCTAssertTrue(frames.allSatisfy { field.frame.contains($0) }, "Letter targets must fit inside the field")
+            let chapterTitle = count == 7 ? "Большое небо · 7 букв" : "Дальний свет · 9 букв"
+            let title = app.staticTexts[chapterTitle]
+            let objective = element("atlas-chapter-objective", in: app)
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            XCTAssertTrue(objective.exists)
+            XCTAssertTrue(app.frame.contains(title.frame), "Chapter title must not be clipped")
+            XCTAssertTrue(app.frame.contains(objective.frame), "Chapter text must not be clipped")
+            XCTAssertGreaterThanOrEqual(distances.min()!, 59)
             let clockwise = tiles.sorted {
                 atan2($0.frame.midY - field.frame.midY, $0.frame.midX - field.frame.midX)
                     < atan2($1.frame.midY - field.frame.midY, $1.frame.midX - field.frame.midX)
@@ -51,7 +67,7 @@ final class AtlasRedesignUITests: XCTestCase {
     @MainActor func testDenseTargetsAcceptEdgeStartAndCollectSevenAndNineLetterWords() throws {
         for (count, answer) in [(7, "деревня"), (9, "мороженое")] {
             let app = launch(["--atlas-screen", "game", "--atlas-state", "layout-answer",
-                              "--atlas-count", "\(count)", "--atlas-trace-diagnostic"])
+                              "--atlas-count", "\(count)", "--atlas-trace-diagnostic", "--atlas-journey"])
             let field = element("atlas-letter-field", in: app)
             XCTAssertTrue(field.waitForExistence(timeout: 40))
             let tiles = AtlasTriangleUITest.tiles(in: app, count: count)
