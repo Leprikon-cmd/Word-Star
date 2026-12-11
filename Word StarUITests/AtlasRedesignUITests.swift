@@ -527,11 +527,15 @@ final class AtlasRedesignUITests: XCTestCase {
         close.tap()
         element("atlas-help-project", in: app).tap()
         XCTAssertTrue(app.navigationBars["О проекте"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "В. И. Даль")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "В. И. Даля")).firstMatch.exists)
         app.navigationBars.buttons.firstMatch.tap()
 
         element("atlas-settings-dictionary", in: app).tap()
         XCTAssertTrue(app.navigationBars["Толковый словарь"].waitForExistence(timeout: 5))
+        for source in ["С. И. Ожегов", "А. П. Евгеньева", "В. И. Даль"] {
+            XCTAssertTrue(app.switches[source].exists, "Expected the supported dictionary source \(source)")
+        }
+        XCTAssertFalse(app.switches["GitHub-словарь без определений"].exists)
         let author = app.switches["С. И. Ожегов"]
         XCTAssertTrue(author.exists)
         XCTAssertEqual(author.value as? String, "1")

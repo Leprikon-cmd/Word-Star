@@ -3,6 +3,116 @@ import Testing
 @testable import Word_Star
 
 struct Word_StarTests {
+    @Test func legacyDictionaryAuthorSelectionMigratesWithoutAnEmptySourceSet() {
+        #expect(SettingsManager.supportedAuthors == ["С. И. Ожегов", "А. П. Евгеньева", "В. И. Даль"])
+
+        for legacyAuthors in [["нет"], ["нет", "С. И. Ожегов"]] {
+            let (defaults, suite) = makeDefaults()
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(legacyAuthors, forKey: "enabledAuthors")
+            let settings = SettingsManager(defaults: defaults)
+            let expected: Set<String> = legacyAuthors == ["нет"]
+                ? Set(SettingsManager.supportedAuthors)
+                : ["С. И. Ожегов"]
+            #expect(settings.enabledAuthors == expected)
+            #expect(Set(defaults.stringArray(forKey: "enabledAuthors") ?? []) == expected)
+            settings.setAuthor("нет", enabled: true)
+            #expect(settings.enabledAuthors == expected)
+        }
+
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cleanInstall = SettingsManager(defaults: defaults)
+        #expect(cleanInstall.enabledAuthors == Set(SettingsManager.supportedAuthors))
+    }
+
+    @Test func dictionarySourceMigrationLeavesSavedWordsScoresAndHistoryUntouched() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["нет"], forKey: "enabledAuthors")
+        let settings = SettingsManager(defaults: defaults)
+        let progress = GameProgressManager(defaults: defaults)
+        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000413")!
+        let oldWords = ["абажурчик", "абажур", "жур"]
+        let snapshot = GameSnapshot(letters: Array("абажурчик"), foundWords: ["абажурчик", "абажур"],
+                                   validWords: oldWords, score: 175, level: 4, pathMode: .free,
+                                   activeGameID: id)
+        let archived = GameSnapshot(letters: Array("кот"), foundWords: ["кот", "то"],
+                                    validWords: ["кот", "ток", "то"], score: 35, level: 2,
+                                    victoryRegistered: true, activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000414")!)
+        progress.saveProgress(archived)
+        progress.saveProgress(snapshot)
+
+        _ = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let restoredProgress = GameProgressManager(defaults: defaults)
+        let restored = try #require(restoredProgress.loadProgress())
+        let restoredArchive = try #require(restoredProgress.wonGame(id: archived.activeGameID!))
+        #expect(restored.validWords == oldWords)
+        #expect(restored.foundWords == snapshot.foundWords)
+        #expect(restored.score == 175)
+        #expect(restoredArchive.validWords == archived.validWords)
+        #expect(restoredArchive.score == 35)
+        #expect(restoredArchive.foundWords == archived.foundWords)
+    }
+
+    @Test func campaignReachabilityAuditFindsSingleLegacyOnlyAnswer() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: readOnlyDictionarySourceURL())
+        let words = dictionary.getWords()
+        var unreachableMissions: [Int] = []
+
+        #expect(words.count == 111_312)
+        for mission in AtlasTutorialMission.allCases {
+            guard let set = AtlasTutorialMission.makeSet(for: mission, from: words) else {
+                unreachableMissions.append(mission.rawValue)
+                continue
+            }
+            #expect(mission.coreWords.isSubset(of: set.words))
+            if mission == .firstStars {
+                #expect(OrdinaryVictoryRules.baseScore(foundWords: mission.coreWords,
+                                                       validWords: set.words) >= 10)
+            } else {
+                let answer = try #require(mission.riddleAnswer)
+                #expect(set.words.contains(answer))
+                let wordGoal = AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
+                let starGoal = AtlasJourney.campaignStarGoal(mission.chapterLetterCount)
+                var selectedWords = [answer]
+                var selectedStars = GameViewModel.stars(forLength: answer.count)
+                let candidates = set.words.subtracting([answer]).sorted {
+                    let left = GameViewModel.stars(forLength: $0.count)
+                    let right = GameViewModel.stars(forLength: $1.count)
+                    return left == right ? $0 < $1 : left > right
+                }
+                for word in candidates {
+                    guard selectedWords.count < wordGoal || selectedStars < starGoal else { break }
+                    selectedWords.append(word)
+                    selectedStars += GameViewModel.stars(forLength: word.count)
+                }
+                #expect(selectedWords.count >= wordGoal, "Mission \(mission.rawValue) word goal")
+                #expect(selectedStars >= starGoal, "Mission \(mission.rawValue) star goal")
+            }
+        }
+        // Mission 33 is a known source gap: its only current entry is in the removed legacy list.
+        #expect(unreachableMissions == [33], "Unexpected release dictionary mission gaps: \(unreachableMissions)")
+    }
+
+    @Test func filteredDictionaryStillSupportsSevenAndNineLetterFreeFlightTargets() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults),
+                                           dictionaryURL: readOnlyDictionarySourceURL())
+        let words = dictionary.getWords()
+        for (seed, target) in [("простак", 200), ("обскурант", 350)] {
+            let matching = Set(words.filter { $0.count >= 2 && Set($0).isSubset(of: Set(seed)) })
+            #expect(matching.contains(seed))
+            #expect(OrdinaryVictoryRules.threshold(words: matching,
+                                                   letterCount: seed.count,
+                                                   seedWord: seed) == target)
+        }
+    }
+
     @Test func allWordsCompletionUsesNormalizedNonemptyWordSetsAndOldFullArchivesRecover() throws {
         #expect(GameSnapshot.wordsAreComplete(found: ["КОТ", "кот ", " то ", "то"], valid: ["кот", "то"]))
         #expect(GameSnapshot.wordsAreComplete(found: ["ёлка"], valid: ["е\u{0308}лка"]))
@@ -166,11 +276,9 @@ struct Word_StarTests {
         let allowedAlphabets = alphabets.map(Set.init)
         let filtered = allItems.filter { item in
             let word = item.word.lowercased()
-            let isGithubEntry = item.definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || item.author == "нет"
-            guard !isGithubEntry || authors.contains("нет") else { return false }
             let itemAuthors = item.author.components(separatedBy: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard !itemAuthors.contains("нет") else { return false }
             guard itemAuthors.contains(where: authors.contains), word.count >= 2 else { return false }
             let symbols = Set(word)
             return allowedAlphabets.contains { symbols.isSubset(of: $0) }
@@ -2060,7 +2168,7 @@ struct Word_StarTests {
         let fixtureURL = try makeReadOnlyDictionaryFixture(alphabets: [mission.letters])
         defer { try? FileManager.default.removeItem(at: fixtureURL) }
         let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults), dictionaryURL: fixtureURL)
-        let words = ["перец", "цеп", "ер", "ре", "пе", "пре"]
+        let words = ["перец", "цеп", "ер", "ре", "пре", "пере"]
         #expect(Set(dictionary.getWords()).isSuperset(of: words))
         let progress = GameProgressManager(defaults: defaults)
         progress.saveProgress(GameSnapshot(letters: mission.letters, foundWords: [], validWords: words,
@@ -2072,12 +2180,12 @@ struct Word_StarTests {
                                journeyProgressManager: JourneyProgressManager(defaults: defaults),
                                tutorialProgressManager: TutorialProgressManager(defaults: defaults, enablesFirstLaunchAutoStart: false),
                                tutorialMission: mission)
-        for word in ["перец", "цеп", "ер", "ре", "пе"] { vm.tryAddWord(word) }
+        for word in ["перец", "цеп", "ер", "ре", "пре"] { vm.tryAddWord(word) }
         #expect(vm.foundWords.count == 5)
         #expect(vm.tutorialMissionProgress == 1)
         #expect(vm.tutorialObjectiveProgress?.contains("40/45") == true)
         #expect(!vm.tutorialGoalReached)
-        vm.tryAddWord("пре")
+        vm.tryAddWord("пере")
         #expect(vm.tutorialGoalReached)
     }
 

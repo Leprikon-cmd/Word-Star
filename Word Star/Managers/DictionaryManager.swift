@@ -61,20 +61,13 @@ class DictionaryManager: ObservableObject {
     }
 
     private func isIncluded(_ item: DictionaryItem, authors: Set<String>) -> Bool {
-        let isGithubEntry = item.definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || item.author == "нет"
-        if isGithubEntry && !authors.contains("нет") { return false }
         let itemAuthors = item.author.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        return itemAuthors.contains(where: authors.contains)
+        return !itemAuthors.contains("нет") && itemAuthors.contains(where: authors.contains)
     }
     
     // 🔒 Проверка, разрешено ли показывать определение слова (по автору)
     func isDefinitionVisible(for item: DictionaryItem) -> Bool {
-        for author in settings.enabledAuthors {
-            if item.author.contains(author) {
-                return true
-            }
-        }
-        return false
+        isIncluded(item, authors: settings.enabledAuthors)
     }
     
     // 🔍 Получить все слова
