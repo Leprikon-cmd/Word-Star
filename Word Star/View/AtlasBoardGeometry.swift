@@ -5,13 +5,14 @@ struct AtlasBoardGeometry {
     let count: Int
     var hitRadius: CGFloat { count == 7 || count == 9 ? 29.5 : 26 }
     var targetDiameter: CGFloat { hitRadius * 2 }
-    var starArtworkDiameter: CGFloat { count == 9 ? 44 : 0 }
+    var gestureOutset: CGFloat { count == 9 ? 6 : 0 }
 
     private var ringRadius: CGFloat {
         let halfSide = min(size.width, size.height) / 2
         if count == 7 || count == 9 {
-            // Keep the 59 pt target inside the field with a 2 pt edge inset.
-            return max(0, halfSide - hitRadius - 2)
+            // Nine-letter nodes sit farther apart while their 59 pt targets stay unchanged.
+            let ringExpansion: CGFloat = count == 9 ? 6 : 0
+            return max(0, halfSide - hitRadius - 2 + ringExpansion)
         }
         return max(0, halfSide - 42)
     }

@@ -23,7 +23,7 @@ final class AtlasRedesignUITests: XCTestCase {
         add(attachment)
     }
 
-    @MainActor func testNineLetterStarArtworkKeepsTargetFramesAndContinuousSelection() throws {
+    @MainActor func testNineLetterCircleExpandsWithoutChangingTargetsAndContinuousSelection() throws {
         let app = launch(["--atlas-screen", "game", "--atlas-count", "9",
                           "--atlas-state", "layout-answer"])
         let tiles = AtlasTriangleUITest.tiles(in: app, count: 9)
@@ -34,17 +34,38 @@ final class AtlasRedesignUITests: XCTestCase {
         }
         let field = element("atlas-letter-field", in: app)
         XCTAssertTrue(field.exists)
+        let layoutField = field.frame.insetBy(dx: 6, dy: 6)
         let screenWidth = app.windows.firstMatch.frame.width
         if screenWidth < 380 {
-            XCTAssertEqual(field.frame.width, 240, accuracy: 1)
+            XCTAssertEqual(layoutField.width, 240, accuracy: 1)
         } else {
-            XCTAssertGreaterThan(field.frame.width, 260)
+            XCTAssertGreaterThan(layoutField.width, 260)
         }
-        XCTContext.runActivity(named: "WS014 portrait screen=\(app.windows.firstMatch.frame) field=\(field.frame) target=\(tiles[0].frame)") { _ in }
+        let input = element("atlas-input", in: app)
+        XCTAssertTrue(input.exists)
+        XCTAssertLessThanOrEqual(input.frame.maxY, layoutField.minY - 6)
+        XCTContext.runActivity(named: "WS014 portrait screen=\(app.windows.firstMatch.frame) field=\(layoutField) target=\(tiles[0].frame)") { _ in }
         for tile in tiles {
-            XCTAssertTrue(field.frame.contains(tile.frame), "A 9-letter target was clipped by the field")
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(tile.frame), "A 9-letter target was clipped by the screen")
+            XCTAssertFalse(input.frame.intersects(tile.frame), "A 9-letter target overlaps the input panel")
         }
-        capture("ws014-nine-star-artwork-before-drag", app: app)
+        let centers = tiles.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+        let measuredDiameter = centers.indices.flatMap { first in
+            centers.indices.dropFirst(first + 1).map { second in
+                hypot(centers[first].x - centers[second].x, centers[first].y - centers[second].y)
+            }
+        }.max() ?? 0
+        let baselineRadius = min(layoutField.width, layoutField.height) / 2 - 29.5 - 2
+        let expandedRadius = baselineRadius + 6
+        let expectedDiameter = 2 * expandedRadius * CGFloat(cos(Double.pi / 18))
+        let baselineDiameter = 2 * baselineRadius * CGFloat(cos(Double.pi / 18))
+        let measuredAdjacentGap = hypot(centers[0].x - centers[1].x,
+                                        centers[0].y - centers[1].y)
+        let baselineAdjacentGap = 2 * baselineRadius * CGFloat(sin(Double.pi / 9))
+        XCTAssertEqual(measuredDiameter, expectedDiameter, accuracy: 1)
+        XCTAssertGreaterThan(measuredDiameter, baselineDiameter + 11)
+        XCTContext.runActivity(named: "WS014 circle diameter \(2 * baselineRadius)→\(2 * expandedRadius) pt; max node span \(baselineDiameter)→\(measuredDiameter) pt; adjacent \(baselineAdjacentGap)→\(measuredAdjacentGap) pt") { _ in }
+        capture("ws014-nine-circle-expanded-before-drag", app: app)
 
         var unusedTiles = tiles
         let orderedTiles = try Array("мороженое").map { letter -> XCUIElement in
