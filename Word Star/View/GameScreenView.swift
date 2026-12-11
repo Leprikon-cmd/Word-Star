@@ -545,7 +545,7 @@ struct GameScreenView: View {
             }
             if let mission = viewModel.tutorialMission {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(mission.goalDescription).font(.caption.weight(.medium))
+                    Text(mission.goalDescription(validWords: viewModel.validWords)).font(.caption.weight(.medium))
                     if let progress = viewModel.tutorialObjectiveProgress { Text(progress).font(.caption) }
                     if let core = viewModel.tutorialCoreProgress { Text(core).font(.caption) }
                     if let bonus = viewModel.tutorialCoreBonusSummary { Text(bonus).font(.caption) }
@@ -557,7 +557,7 @@ struct GameScreenView: View {
                 .foregroundStyle(AtlasTheme.secondary)
                 .frame(maxWidth: 500, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel([mission.goalDescription, viewModel.tutorialObjectiveProgress,
+                .accessibilityLabel([mission.goalDescription(validWords: viewModel.validWords), viewModel.tutorialObjectiveProgress,
                                      tutorialHint].compactMap { $0 }.joined(separator: " "))
                 .accessibilityIdentifier("atlas-tutorial-objective")
                 if mission == .firstStars && viewModel.foundWords.isEmpty {

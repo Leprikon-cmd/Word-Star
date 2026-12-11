@@ -67,9 +67,26 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
 
     var riddleAnswer: String? { record.riddleAnswer }
 
+    func riddleAnswer(validWords: [String]) -> String? {
+        // Keep an in-progress pre-release mission 33 playable after its board
+        // is restored. New boards use the signed replacement answer.
+        if self == .mission33, !validWords.contains("морозилка"), validWords.contains("заморозка") {
+            return "заморозка"
+        }
+        return riddleAnswer
+    }
+
     var goalDescription: String {
         if self == .firstStars { return "Найдите основные слова и наберите 10 звёзд." }
         return "Загадка: \(record.clue) \(AtlasJourney.campaignGoalDescription(chapterLetterCount))"
+    }
+
+    func goalDescription(validWords: [String]) -> String {
+        guard self == .mission33, riddleAnswer(validWords: validWords) == "заморозка" else {
+            return goalDescription
+        }
+        return "Загадка: Способ надолго сохранить продукты с помощью очень низкой температуры. "
+            + AtlasJourney.campaignGoalDescription(chapterLetterCount)
     }
 
     func meetsGoal(foundWords: [String], validWords: [String], score: Int, independentWordFound: Bool) -> Bool {
@@ -77,7 +94,7 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
         if self == .firstStars {
             return score >= 10 && independentWordFound && coreWords.isSubset(of: found)
         }
-        guard let riddleAnswer, found.contains(riddleAnswer) else { return false }
+        guard let answer = riddleAnswer(validWords: validWords), found.contains(answer) else { return false }
         return found.count >= AtlasJourney.campaignWordGoal(chapterLetterCount)
             && OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
                 >= AtlasJourney.campaignStarGoal(chapterLetterCount)
@@ -88,7 +105,7 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
         // leave a tile and return to it, matching the free-play generator's rule.
         let symbols = Set(mission.letters)
         let matching = Set(words.filter { word in
-            word.count >= 2 && Set(word).isSubset(of: symbols)
+            word.count >= 2 && GameWordEligibility.isPlayable(word) && Set(word).isSubset(of: symbols)
         })
         guard mission.coreWords.isSubset(of: matching) else { return nil }
         var random = SystemRandomNumberGenerator()
@@ -182,7 +199,7 @@ enum AtlasConstellationMissionBank {
         row(30, "черепашка", ["черепашка"], "Небольшое пресмыкающееся, защищённое панцирем.", "Загадка 30", 4),
         row(31, "небоскрёб", ["небоскрёб"], "Очень высокое здание с множеством этажей.", "Загадка 31", 4),
         row(32, "фармацевт", ["фармацевт"], "Специалист, который готовит и отпускает лекарства в аптеке.", "Загадка 32", 4),
-        row(33, "заморозка", ["заморозка"], "Способ надолго сохранить продукты с помощью очень низкой температуры.", "Загадка 33", 4),
+        row(33, "морозилка", ["морозилка"], "Отделение холодильника, где лёд не тает.", "Загадка 33", 4),
         row(34, "перепёлка", ["перепёлка"], "Небольшая птица, которую разводят ради яиц.", "Загадка 34", 4),
         row(35, "окружение", ["окружение"], "Люди и обстоятельства, которые находятся рядом с человеком.", "Загадка 35", 4)
     ]
@@ -218,10 +235,11 @@ enum AtlasFiveLetterIntroduction {
     static func makeSet(from words: Set<String>) -> LetterSet {
         let symbols = Set(letters)
         let matchingWords = Set(words.filter { word in
-            word.count >= 2 && Set(word).isSubset(of: symbols)
+            word.count >= 2 && GameWordEligibility.isPlayable(word) && Set(word).isSubset(of: symbols)
         })
+        let eligibleAuthoredWords = authoredWords.filter(GameWordEligibility.isPlayable)
         return LetterSet(letters: letters,
-                         words: matchingWords.union(authoredWords),
+                         words: matchingWords.union(eligibleAuthoredWords),
                          seedWord: "хобот")
     }
 }
@@ -293,7 +311,11 @@ struct GameSnapshot: Codable {
     var letters: [Character] { letterStrings.compactMap(\.first) }
 
     func matchesTutorialBoard(_ mission: AtlasTutorialMission) -> Bool {
-        tutorialMission == mission && letters.sorted() == mission.letters.sorted()
+        guard tutorialMission == mission else { return false }
+        if letters.sorted() == mission.letters.sorted() { return true }
+        return mission == .mission33
+            && letters.sorted() == Array("заморозка").sorted()
+            && validWords.contains("заморозка")
     }
 
     let foundWords: [String]
@@ -423,7 +445,7 @@ struct GameSnapshot: Codable {
         if let seedWord, seedWordFound == true || foundWords.contains(seedWord) { return seedWord }
         // Campaign boards record the riddle in the mission, not as a seed.
         guard let mission = tutorialMission, matchesTutorialBoard(mission) else { return nil }
-        let answer = mission == .firstStars ? "сон" : mission.riddleAnswer
+        let answer = mission == .firstStars ? "сон" : mission.riddleAnswer(validWords: validWords)
         return answer.flatMap { foundWords.contains($0) ? $0 : nil }
     }
 
@@ -442,9 +464,13 @@ struct GameSnapshot: Codable {
         guard isSurrendered else { return nil }
         let admissible = Set(validWords.map(normalizeWord))
         if let seedWord, admissible.contains(normalizeWord(seedWord)) { return seedWord }
-        guard let tutorialMission,
-              tutorialMission.letters.sorted() == letters.sorted() else { return nil }
-        let answer = tutorialMission == .firstStars ? "сон" : tutorialMission.riddleAnswer
+        guard let tutorialMission else { return nil }
+        let matchesBoard = tutorialMission.letters.sorted() == letters.sorted()
+            || (tutorialMission == .mission33
+                && letters.sorted() == Array("заморозка").sorted()
+                && validWords.contains("заморозка"))
+        guard matchesBoard else { return nil }
+        let answer = tutorialMission == .firstStars ? "сон" : tutorialMission.riddleAnswer(validWords: validWords)
         guard let answer, admissible.contains(normalizeWord(answer)) else { return nil }
         return answer
     }

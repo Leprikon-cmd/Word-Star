@@ -55,7 +55,70 @@ struct Word_StarTests {
         #expect(restoredArchive.foundWords == archived.foundWords)
     }
 
-    @Test func campaignReachabilityAuditFindsSingleLegacyOnlyAnswer() throws {
+    @Test func gamePoolExcludesDashSpellingsButRetainsTheirDictionaryArticles() throws {
+        #expect(!GameWordEligibility.isPlayable("баба-яга"))
+        #expect(!GameWordEligibility.isPlayable("баба‑яга"))
+        #expect(!GameWordEligibility.isPlayable("слово–слово"))
+        #expect(GameWordEligibility.isPlayable("бабаяга"))
+
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults),
+                                           dictionaryURL: readOnlyDictionarySourceURL())
+        let entries = dictionary.getWords()
+        #expect(entries.contains("баба-яга"))
+        #expect(entries.contains("бабаяга"))
+        #expect(entries.filter { $0.contains("-") }.count == 403)
+        #expect(dictionary.getDefinition(for: "баба-яга") != "Нет определения")
+        #expect(dictionary.getDefinition(for: "бабаяга") != "Нет определения")
+        let newGame = try #require(LetterSetGenerator.generateSet(from: entries, letterCount: 5))
+        #expect(newGame.words.allSatisfy(GameWordEligibility.isPlayable))
+        #expect(newGame.seedWord.map(GameWordEligibility.isPlayable) == true)
+    }
+
+    @Test @MainActor func legacyMission33SaveCanContinueWithoutLosingItsScoreOrHistory() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        defaults.set(Array(1...33), forKey: "tutorial_constellation_missions_v3_v1")
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let oldValid = ["заморозка", "замор", "мороз", "коза", "роза", "рак", "мак", "за", "но"]
+        let oldFound = oldValid
+        let id = UUID(uuidString: "00000000-0000-0000-0000-000000000433")!
+        progress.saveProgress(GameSnapshot(letters: Array("заморозка"), foundWords: oldFound,
+                                           validWords: oldValid, score: 147, level: 2,
+                                           pathMode: .tutorial, tutorialMission: .mission33,
+                                           activeGameID: id))
+
+        let resumed = GameViewModel(dictionaryManager: dictionary,
+                                    generator: LetterSetGenerator(dictionary: dictionary),
+                                    gameLogic: GameLogic(), progressManager: progress,
+                                    statsManager: StatsManager(defaults: defaults),
+                                    journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                    tutorialProgressManager: campaign, tutorialMission: .mission33)
+        #expect(resumed.tutorialMission == .mission33)
+        #expect(resumed.letters.sorted() == Array("заморозка").sorted())
+        #expect(resumed.foundWords == oldFound)
+        #expect(resumed.score == 147)
+        #expect(resumed.tutorialGoalReached)
+        #expect(campaign.completedMissions.contains(33))
+        let saved = try #require(progress.loadProgress(pathMode: .tutorial))
+        #expect(saved.validWords == oldValid)
+        #expect(saved.score == 147)
+        #expect(saved.activeGameID == id)
+        #expect(AtlasTutorialMission.mission33.goalDescription(validWords: oldValid)
+            .contains("Способ надолго сохранить продукты"))
+        let archived = GameSnapshot(letters: Array("заморозка"), foundWords: oldFound,
+                                    validWords: oldValid, score: 147, level: 2, isSurrendered: true,
+                                    pathMode: .tutorial, tutorialMission: .mission33)
+        #expect(archived.matchesTutorialBoard(.mission33))
+        #expect(archived.solvedSourceWord == "заморозка")
+        #expect(archived.revealedSourceWord == "заморозка")
+    }
+
+    @Test func campaignReachabilityAuditFindsAllAnswersInFilteredGamePool() throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let settings = SettingsManager(defaults: defaults)
@@ -94,8 +157,16 @@ struct Word_StarTests {
                 #expect(selectedStars >= starGoal, "Mission \(mission.rawValue) star goal")
             }
         }
-        // Mission 33 is a known source gap: its only current entry is in the removed legacy list.
-        #expect(unreachableMissions == [33], "Unexpected release dictionary mission gaps: \(unreachableMissions)")
+        #expect(unreachableMissions.isEmpty, "Unreachable release dictionary missions: \(unreachableMissions)")
+        let mission33 = AtlasTutorialMission.mission33
+        #expect(mission33.riddleAnswer == "морозилка")
+        #expect(mission33.record.clue == "Отделение холодильника, где лёд не тает.")
+        let board = try #require(AtlasTutorialMission.makeSet(for: mission33, from: words))
+        #expect(board.words.count == 363)
+        #expect(OrdinaryVictoryRules.baseScore(foundWords: board.words, validWords: board.words) == 7785)
+        #expect(AtlasJourney.campaignWordGoal(mission33.chapterLetterCount) == 9)
+        #expect(AtlasJourney.campaignStarGoal(mission33.chapterLetterCount) == 125)
+        #expect(board.words.allSatisfy(GameWordEligibility.isPlayable))
     }
 
     @Test func filteredDictionaryStillSupportsSevenAndNineLetterFreeFlightTargets() {
@@ -105,7 +176,9 @@ struct Word_StarTests {
                                            dictionaryURL: readOnlyDictionarySourceURL())
         let words = dictionary.getWords()
         for (seed, target) in [("простак", 200), ("обскурант", 350)] {
-            let matching = Set(words.filter { $0.count >= 2 && Set($0).isSubset(of: Set(seed)) })
+            let matching = Set(words.filter {
+                $0.count >= 2 && GameWordEligibility.isPlayable($0) && Set($0).isSubset(of: Set(seed))
+            })
             #expect(matching.contains(seed))
             #expect(OrdinaryVictoryRules.threshold(words: matching,
                                                    letterCount: seed.count,
@@ -279,7 +352,8 @@ struct Word_StarTests {
             let itemAuthors = item.author.components(separatedBy: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
             guard !itemAuthors.contains("нет") else { return false }
-            guard itemAuthors.contains(where: authors.contains), word.count >= 2 else { return false }
+            guard itemAuthors.contains(where: authors.contains), word.count >= 2,
+                  GameWordEligibility.isPlayable(word) else { return false }
             let symbols = Set(word)
             return allowedAlphabets.contains { symbols.isSubset(of: $0) }
         }

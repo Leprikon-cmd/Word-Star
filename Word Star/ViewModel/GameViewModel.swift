@@ -166,7 +166,7 @@ final class GameViewModel: ObservableObject {
 
         let answer: String?
         if saved.pathMode == .tutorial, let mission = saved.tutorialMission {
-            answer = mission.riddleAnswer ?? String(mission.letters)
+            answer = mission.riddleAnswer(validWords: saved.validWords) ?? String(mission.letters)
         } else if let seedWord = saved.seedWord, seedWord.count == letters.count,
                   seedWord.sorted() == letters.sorted() {
             answer = seedWord
@@ -604,7 +604,7 @@ final class GameViewModel: ObservableObject {
         }
         let count = mission.chapterLetterCount
         let found = Set(foundWords)
-        let riddle = mission.riddleAnswer.map(found.contains) == true ? "решена" : "не решена"
+        let riddle = mission.riddleAnswer(validWords: validWords).map(found.contains) == true ? "решена" : "не решена"
         let goalWords = AtlasJourney.campaignWordGoal(count)
         let stars = campaignBaseFoundScore
         let goalStars = AtlasJourney.campaignStarGoal(count)
@@ -619,6 +619,10 @@ final class GameViewModel: ObservableObject {
         guard let mission = tutorialMission else { return false }
         return mission.meetsGoal(foundWords: foundWords, validWords: validWords, score: score,
                                  independentWordFound: tutorialIndependentWordFound)
+    }
+
+    var tutorialGoalDescription: String? {
+        tutorialMission?.goalDescription(validWords: validWords)
     }
 
     private var campaignBaseFoundScore: Int {
