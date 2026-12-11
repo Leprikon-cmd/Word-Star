@@ -215,6 +215,35 @@ struct Word_StarTests {
         }
     }
 
+    @Test func nineLetterStarArtworkGrowsWithoutChangingTargetsOrRingPositions() {
+        for side in [CGFloat(248), CGFloat(281)] {
+            let geometry = AtlasBoardGeometry(size: CGSize(width: side, height: side), count: 9)
+            #expect(geometry.starArtworkDiameter == 44)
+            #expect(geometry.targetDiameter == 59)
+            #expect(geometry.hitRadius == 29.5)
+            let expectedRingRadius = side / 2 - 29.5 - 2
+            #expect(geometry.points[0].y == 2 + 29.5)
+            let adjacentDistance = hypot(geometry.points[1].x - geometry.points[0].x,
+                                         geometry.points[1].y - geometry.points[0].y)
+            #expect(abs(adjacentDistance - 2 * expectedRingRadius * CGFloat(sin(Double.pi / 9))) < 0.001)
+            #expect(adjacentDistance > geometry.starArtworkDiameter)
+
+            let insideTouchTarget = CGPoint(x: geometry.points[0].x, y: geometry.points[0].y - 29.4)
+            let outsideTouchTarget = CGPoint(x: geometry.points[0].x, y: geometry.points[0].y - 29.6)
+            #expect(geometry.nearest(to: insideTouchTarget) == 0)
+            #expect(geometry.nearest(to: outsideTouchTarget) == nil)
+        }
+
+        for count in [3, 5, 7] {
+            let geometry = AtlasBoardGeometry(size: CGSize(width: 248, height: 248), count: count)
+            #expect(geometry.starArtworkDiameter == 0)
+            if count == 7 {
+                #expect(geometry.targetDiameter == 59)
+                #expect(geometry.hitRadius == 29.5)
+            }
+        }
+    }
+
     @Test func fixtureGeneratorMeetsEachChapterGoal() {
         let alphabet = Array("абвгдежзи")
         for count in AtlasJourney.chapterCounts {
