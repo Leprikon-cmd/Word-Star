@@ -5,6 +5,7 @@ struct AtlasBoardGeometry {
     let count: Int
     var hitRadius: CGFloat { count == 7 || count == 9 ? 29.5 : 26 }
     var targetDiameter: CGFloat { hitRadius * 2 }
+    var starArtworkDiameter: CGFloat { count == 9 ? 44 : 0 }
 
     private var ringRadius: CGFloat {
         let halfSide = min(size.width, size.height) / 2

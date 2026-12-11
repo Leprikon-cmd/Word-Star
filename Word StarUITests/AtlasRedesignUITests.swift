@@ -23,6 +23,45 @@ final class AtlasRedesignUITests: XCTestCase {
         add(attachment)
     }
 
+    @MainActor func testNineLetterStarArtworkKeepsTargetFramesAndContinuousSelection() throws {
+        let app = launch(["--atlas-screen", "game", "--atlas-count", "9",
+                          "--atlas-state", "layout-answer"])
+        let tiles = AtlasTriangleUITest.tiles(in: app, count: 9)
+        for tile in tiles { XCTAssertTrue(tile.waitForExistence(timeout: 20)) }
+        for tile in tiles {
+            XCTAssertEqual(tile.frame.width, 59, accuracy: 2)
+            XCTAssertEqual(tile.frame.height, 59, accuracy: 2)
+        }
+        let field = element("atlas-letter-field", in: app)
+        XCTAssertTrue(field.exists)
+        let screenWidth = app.windows.firstMatch.frame.width
+        if screenWidth < 380 {
+            XCTAssertEqual(field.frame.width, 240, accuracy: 1)
+        } else {
+            XCTAssertGreaterThan(field.frame.width, 260)
+        }
+        XCTContext.runActivity(named: "WS014 portrait screen=\(app.windows.firstMatch.frame) field=\(field.frame) target=\(tiles[0].frame)") { _ in }
+        for tile in tiles {
+            XCTAssertTrue(field.frame.contains(tile.frame), "A 9-letter target was clipped by the field")
+        }
+        capture("ws014-nine-star-artwork-before-drag", app: app)
+
+        var unusedTiles = tiles
+        let orderedTiles = try Array("мороженое").map { letter -> XCUIElement in
+            let text = String(letter)
+            guard let index = unusedTiles.firstIndex(where: { $0.label.lowercased() == text }) else {
+                throw NSError(domain: "WS014", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Missing tile for \(text)"])
+            }
+            return unusedTiles.remove(at: index)
+        }
+        try AtlasTriangleUITest.trace(orderedTiles, avoiding: tiles)
+        let words = element("atlas-word-list", in: app)
+        let found = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Найдено 1 из 1"),
+                                              object: words)
+        XCTAssertEqual(XCTWaiter.wait(for: [found], timeout: 12), .completed)
+    }
+
     @MainActor func testWS009CampaignMapTapsFourStarsAndLabelsAndReturnsFromMission() {
         let app = launch(["--atlas-screen", "home", "--atlas-no-save", "--atlas-campaign-mission", "6"])
         let route = element("atlas-journey", in: app)

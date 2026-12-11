@@ -182,6 +182,19 @@ struct AtlasLetterField: View {
                         font: .system(size: min(glyphSize, 36), weight: active ? .semibold : .medium),
                         isActive: active
                     )
+                    .background {
+                        if geometry.starArtworkDiameter > 0 {
+                            AtlasNineLetterStar()
+                                .fill(AtlasTheme.secondary.opacity(active ? 0.28 : 0.16))
+                                .overlay {
+                                    AtlasNineLetterStar()
+                                        .stroke(AtlasTheme.secondary.opacity(active ? 0.85 : 0.58), lineWidth: 1)
+                                }
+                                .frame(width: geometry.starArtworkDiameter, height: geometry.starArtworkDiameter)
+                                .shadow(color: AtlasTheme.secondary.opacity(active ? 0.46 : 0.24), radius: 5)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .frame(width: geometry.targetDiameter, height: geometry.targetDiameter).contentShape(Circle())
                     .overlay {
                         if let hintStep {
@@ -308,5 +321,25 @@ struct AtlasLetterField: View {
     private func clear() {
         selection.clear(); trailing = nil; dragging = false
         tracePoints = []; traceAnchors = []; wasOutside = false
+    }
+}
+
+private struct AtlasNineLetterStar: Shape {
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let outerRadius = min(rect.width, rect.height) / 2
+        let innerRadius = outerRadius * 0.64
+        let points = (0..<16).map { index -> CGPoint in
+            let angle = -Double.pi / 2 + Double(index) * Double.pi / 8
+            let radius = index.isMultiple(of: 2) ? outerRadius : innerRadius
+            return CGPoint(x: center.x + CGFloat(cos(angle)) * radius,
+                           y: center.y + CGFloat(sin(angle)) * radius)
+        }
+        return Path { path in
+            guard let first = points.first else { return }
+            path.move(to: first)
+            points.dropFirst().forEach { path.addLine(to: $0) }
+            path.closeSubpath()
+        }
     }
 }
