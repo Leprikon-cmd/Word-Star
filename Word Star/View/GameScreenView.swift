@@ -683,7 +683,7 @@ struct GameScreenView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(viewModel.isGuidedTutorialStage
-            ? "Заработано очков: \(viewModel.score)"
+            ? "Очки: \(viewModel.score)"
             : "Заработано очков: \(viewModel.score). Очки к победе: \(viewModel.victoryProgressScore)")
         .accessibilityValue(viewModel.hasAttainableVictoryThreshold
             ? "Порог победы: \(viewModel.victoryThreshold) очков"

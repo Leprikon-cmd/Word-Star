@@ -50,4 +50,35 @@ struct WS016ScorePresentationTests {
         #expect(current.scorePresentation.victoryProgressLabel == "К победе: 15 из 15")
         #expect(current.scorePresentation.earnedLabel == "Заработано: 15")
     }
+
+    @Test @MainActor func guidedFiveFullSetBonusIsIncludedInFieldMaximum() {
+        let suite = "WordStar.WS016GuidedFiveScore.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let campaign = TutorialProgressManager(defaults: defaults)
+        campaign.beginTraining()
+        let set = AtlasFiveLetterIntroduction.makeSet(from: [])
+        let found = ["об", "бот", "тот"]
+        progress.saveProgress(letters: set.letters, foundWords: found, validWords: set.words.sorted(),
+                              score: 15, level: 1, pathMode: .guidedFive, seedWord: "хобот",
+                              seedWordFound: false, challengeBonusGranted: false,
+                              tutorialGoalReached: true)
+        let current = GameViewModel(dictionaryManager: dictionary,
+                                    generator: LetterSetGenerator(dictionary: dictionary),
+                                    gameLogic: GameLogic(), progressManager: progress,
+                                    statsManager: StatsManager(defaults: defaults),
+                                    journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                    tutorialProgressManager: campaign,
+                                    guidedFiveIntroduction: true)
+        let archived = progress.loadProgress(pathMode: .guidedFive)!
+
+        #expect(current.score == 15)
+        #expect(current.maximumStars == 95)
+        #expect(current.scorePresentation.maximumEarnableScore == 95)
+        #expect(archived.boardMaximumStars == 95)
+    }
+
 }
