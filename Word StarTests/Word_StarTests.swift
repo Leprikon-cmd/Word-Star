@@ -79,14 +79,24 @@ struct Word_StarTests {
     @Test func dictionaryGamePoolRequiresSignedSourceForTheF4Entries() throws {
         let authors = SettingsManager.supportedAuthors
         let sourcesByWord: [String: Set<String>] = [
-            "вы": ["А. П. Евгеньева", "В. И. Даль"],
+            "вы": ["А. П. Евгеньева", "С. И. Ожегов", "В. И. Даль"],
             "на": ["А. П. Евгеньева"],
             "па": ["А. П. Евгеньева", "В. И. Даль"],
-            "расшить": ["А. П. Евгеньева", "В. И. Даль"],
-            "сера": ["А. П. Евгеньева", "В. И. Даль"],
-            "тис": ["А. П. Евгеньева", "В. И. Даль"],
-            "трактат": ["А. П. Евгеньева", "В. И. Даль"],
+            "расшить": ["А. П. Евгеньева", "С. И. Ожегов", "В. И. Даль"],
+            "сера": ["А. П. Евгеньева", "С. И. Ожегов", "В. И. Даль"],
+            "тис": ["А. П. Евгеньева", "С. И. Ожегов", "В. И. Даль"],
+            "трактат": ["А. П. Евгеньева", "С. И. Ожегов", "В. И. Даль"],
             "дневный": ["В. И. Даль"]
+        ]
+        let definitionCountsByWord: [String: [String: Int]] = [
+            "вы": ["А. П. Евгеньева": 1, "С. И. Ожегов": 1, "В. И. Даль": 1],
+            "на": ["А. П. Евгеньева": 3],
+            "па": ["А. П. Евгеньева": 1, "В. И. Даль": 1],
+            "расшить": ["А. П. Евгеньева": 1, "С. И. Ожегов": 1, "В. И. Даль": 1],
+            "сера": ["А. П. Евгеньева": 1, "С. И. Ожегов": 1, "В. И. Даль": 1],
+            "тис": ["А. П. Евгеньева": 1, "С. И. Ожегов": 1, "В. И. Даль": 1],
+            "трактат": ["А. П. Евгеньева": 1, "С. И. Ожегов": 1, "В. И. Даль": 1],
+            "дневный": ["В. И. Даль": 1]
         ]
         let dictionaryURL = readOnlyDictionarySourceURL()
 
@@ -109,7 +119,12 @@ struct Word_StarTests {
                     #expect(definition == "Нет определения")
                 } else {
                     #expect(expectedSources.allSatisfy { definition.contains("/\($0)/") })
-                    #expect((enabled.subtracting(signedSources)).allSatisfy { !definition.contains("/\($0)/") })
+                }
+                for author in authors {
+                    let signatureCount = definition.components(separatedBy: "/\(author)/").count - 1
+                    let expectedCount = expectedSources.contains(author)
+                        ? definitionCountsByWord[word]?[author] ?? 0 : 0
+                    #expect(signatureCount == expectedCount)
                 }
             }
         }
