@@ -259,10 +259,12 @@ final class GameViewModel: ObservableObject {
         let count = freeLetterCount ?? chapterCount ?? 5
         let worker = Task.detached(priority: .userInitiated) {
             if let newMission {
-                if let set = AtlasTutorialMission.makeSet(for: newMission, from: wordSnapshot) {
+                let matching = AtlasTutorialMission.matchingWords(for: newMission, from: wordSnapshot)
+                let reasons = newMission.reachabilityIssues(matchingWords: matching)
+                if reasons.isEmpty,
+                   let set = AtlasTutorialMission.makeSet(for: newMission, matchingWords: matching) {
                     return GameSetPreparationResult.ready(set)
                 }
-                let reasons = newMission.reachabilityIssues(from: wordSnapshot)
                 return .unreachable(reasons.isEmpty
                     ? "Не удалось собрать поле для выбранных источников."
                     : reasons.joined(separator: " "))

@@ -101,7 +101,10 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
     }
 
     func reachabilityIssues(from words: Set<String>) -> [String] {
-        let matching = Self.matchingWords(for: self, from: words)
+        reachabilityIssues(matchingWords: Self.matchingWords(for: self, from: words))
+    }
+
+    func reachabilityIssues(matchingWords matching: Set<String>) -> [String] {
         var issues: [String] = []
         let missingCore = coreWords.subtracting(matching)
         if !missingCore.isEmpty {
@@ -120,7 +123,7 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
         }
 
         if let answer = riddleAnswer, !matching.contains(answer) {
-            issues.append("В выбранных источниках нет ответа на загадку «\(answer)».")
+            issues.append("В выбранных источниках нет подходящего ответа на загадку.")
         }
         let wordGoal = AtlasJourney.campaignWordGoal(chapterLetterCount)
         if matching.count < wordGoal {
@@ -137,12 +140,16 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
         // The board constrains the alphabet, not tile multiplicity: a player may
         // leave a tile and return to it, matching the free-play generator's rule.
         let matching = matchingWords(for: mission, from: words)
-        guard mission.reachabilityIssues(from: words).isEmpty else { return nil }
+        return makeSet(for: mission, matchingWords: matching)
+    }
+
+    static func makeSet(for mission: AtlasTutorialMission, matchingWords matching: Set<String>) -> LetterSet? {
+        guard mission.reachabilityIssues(matchingWords: matching).isEmpty else { return nil }
         var random = SystemRandomNumberGenerator()
         return LetterSet(letters: mission.shuffledBoard(using: &random), words: matching, seedWord: nil)
     }
 
-    private static func matchingWords(for mission: AtlasTutorialMission, from words: Set<String>) -> Set<String> {
+    static func matchingWords(for mission: AtlasTutorialMission, from words: Set<String>) -> Set<String> {
         let symbols = Set(mission.letters)
         return Set(words.filter { word in
             word.count >= 2 && GameWordEligibility.isPlayable(word) && Set(word).isSubset(of: symbols)

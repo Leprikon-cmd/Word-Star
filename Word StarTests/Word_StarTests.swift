@@ -184,24 +184,22 @@ struct Word_StarTests {
             let words = dictionary.getWords()
             for mission in AtlasTutorialMission.allCases {
                 checked += 1
-                let issues = mission.reachabilityIssues(from: words)
+                let matching = AtlasTutorialMission.matchingWords(for: mission, from: words)
+                let issues = mission.reachabilityIssues(matchingWords: matching)
                 if issues.isEmpty {
-                    let set = try #require(AtlasTutorialMission.makeSet(for: mission, from: words))
+                    let set = try #require(AtlasTutorialMission.makeSet(for: mission, matchingWords: matching))
                     let allWordsScore = OrdinaryVictoryRules.baseScore(foundWords: set.words,
                                                                         validWords: set.words)
                     #expect(mission.meetsGoal(foundWords: Array(set.words), validWords: Array(set.words),
                                                score: allWordsScore, independentWordFound: true),
                             "Mission \(mission.rawValue), authors \(settings.enabledAuthors)")
                 } else {
-                    #expect(AtlasTutorialMission.makeSet(for: mission, from: words) == nil,
+                    #expect(AtlasTutorialMission.makeSet(for: mission, matchingWords: matching) == nil,
                             "Mission \(mission.rawValue), authors \(settings.enabledAuthors)")
                 }
 
                 if settings.enabledAuthors == ["С. И. Ожегов"], mission == .ditch {
-                    let answers = Set(words.filter { word in
-                        word.count >= 2 && GameWordEligibility.isPlayable(word)
-                            && Set(word).isSubset(of: Set(mission.letters))
-                    })
+                    let answers = matching
                     #expect(answers == ["вор", "ров", "ор"])
                     #expect(OrdinaryVictoryRules.baseScore(foundWords: answers, validWords: answers) == 15)
                     #expect(AtlasJourney.campaignWordGoal(mission.chapterLetterCount) == 3)
@@ -211,6 +209,16 @@ struct Word_StarTests {
             }
         }
         #expect(checked == 245)
+    }
+
+    @Test func campaignUnreachableRiddleReasonDoesNotRevealItsAnswer() {
+        let mission = AtlasTutorialMission.ditch
+        #expect(mission.riddleAnswer != nil)
+        let availableWords: Set<String> = []
+        let issues = mission.reachabilityIssues(matchingWords: availableWords).joined(separator: " ")
+
+        #expect(issues.contains("нет подходящего ответа на загадку"))
+        #expect(!issues.contains(mission.riddleAnswer ?? ""))
     }
 
     @Test @MainActor func unreachableCampaignReplacementKeepsSavedPartyUntilPreparationSucceeds() async throws {
