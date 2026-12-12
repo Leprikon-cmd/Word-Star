@@ -1,6 +1,12 @@
 import Foundation
 import SwiftUI
 
+private enum GameSetPreparationResult: Sendable {
+    case ready(LetterSet)
+    case unreachable(String)
+    case failed
+}
+
 enum PostWinMode: String, Codable, CaseIterable, Hashable {
     case normal
     case explorer
@@ -31,6 +37,7 @@ final class GameViewModel: ObservableObject {
     @Published private(set) var sourceWordMessage: String?
     @Published private(set) var isPreparing = false
     @Published private(set) var preparationFailed = false
+    @Published private(set) var preparationFailureMessage: String?
 
     private var lastAddedChar: Character?
     private let dictionaryManager: DictionaryManager
@@ -44,7 +51,7 @@ final class GameViewModel: ObservableObject {
     private var archivedGameID: UUID?
     private(set) var challengeBonusGranted = false
     private var requestID: UUID?
-    private var preparationWorker: Task<LetterSet?, Never>?
+    private var preparationWorker: Task<GameSetPreparationResult, Never>?
     private var sourceWordMessageID = UUID()
     private var requestedPathMode: GamePathMode
     private var requestedChapterCount: Int?
@@ -201,6 +208,7 @@ final class GameViewModel: ObservableObject {
         preparationWorker = nil
         isPreparing = false
         preparationFailed = false
+        preparationFailureMessage = nil
     }
 
     @MainActor func startNewGame() {
@@ -243,25 +251,40 @@ final class GameViewModel: ObservableObject {
         requestedPostWinMode = newMode
         requestedTutorialMission = newMission
         preparationFailed = false
+        preparationFailureMessage = nil
         isPreparing = true
 
         // DictionaryManager is read on the main actor; the worker receives only values.
         let wordSnapshot = dictionaryManager.getWords()
         let count = freeLetterCount ?? chapterCount ?? 5
         let worker = Task.detached(priority: .userInitiated) {
-            if let newMission { return AtlasTutorialMission.makeSet(for: newMission, from: wordSnapshot) }
-            if newPathMode == .guidedFive { return AtlasFiveLetterIntroduction.makeSet(from: wordSnapshot) }
+            if let newMission {
+                if let set = AtlasTutorialMission.makeSet(for: newMission, from: wordSnapshot) {
+                    return GameSetPreparationResult.ready(set)
+                }
+                let reasons = newMission.reachabilityIssues(from: wordSnapshot)
+                return .unreachable(reasons.isEmpty
+                    ? "Не удалось собрать поле для выбранных источников."
+                    : reasons.joined(separator: " "))
+            }
+            if newPathMode == .guidedFive {
+                return .ready(AtlasFiveLetterIntroduction.makeSet(from: wordSnapshot))
+            }
             return LetterSetGenerator.generateSet(from: wordSnapshot, letterCount: count)
+                .map(GameSetPreparationResult.ready) ?? .failed
         }
         preparationWorker = worker
         Task { @MainActor [weak self] in
-            let prepared = await worker.value
+            let result = await worker.value
             guard let self, self.requestID == request else { return }
             self.preparationWorker = nil
             self.isPreparing = false
             guard !Task.isCancelled else { return }
-            guard let prepared else {
+            guard case .ready(let prepared) = result else {
                 self.preparationFailed = true
+                if case .unreachable(let message) = result {
+                    self.preparationFailureMessage = message
+                }
                 return
             }
             self.apply(prepared, pathMode: newPathMode, chapterCount: chapterCount, postWinMode: newMode,

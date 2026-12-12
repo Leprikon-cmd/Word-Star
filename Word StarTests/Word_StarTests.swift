@@ -169,6 +169,86 @@ struct Word_StarTests {
         #expect(board.words.allSatisfy(GameWordEligibility.isPlayable))
     }
 
+    @Test func campaignReachabilityChecksAll245MissionAndAuthorCombinations() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: readOnlyDictionarySourceURL())
+        let authors = SettingsManager.supportedAuthors
+        var checked = 0
+
+        for mask in 1..<(1 << authors.count) {
+            settings.enabledAuthors = Set(authors.enumerated().compactMap { index, author in
+                mask & (1 << index) == 0 ? nil : author
+            })
+            let words = dictionary.getWords()
+            for mission in AtlasTutorialMission.allCases {
+                checked += 1
+                let issues = mission.reachabilityIssues(from: words)
+                if issues.isEmpty {
+                    let set = try #require(AtlasTutorialMission.makeSet(for: mission, from: words))
+                    let allWordsScore = OrdinaryVictoryRules.baseScore(foundWords: set.words,
+                                                                        validWords: set.words)
+                    #expect(mission.meetsGoal(foundWords: Array(set.words), validWords: Array(set.words),
+                                               score: allWordsScore, independentWordFound: true),
+                            "Mission \(mission.rawValue), authors \(settings.enabledAuthors)")
+                } else {
+                    #expect(AtlasTutorialMission.makeSet(for: mission, from: words) == nil,
+                            "Mission \(mission.rawValue), authors \(settings.enabledAuthors)")
+                }
+
+                if settings.enabledAuthors == ["С. И. Ожегов"], mission == .ditch {
+                    let answers = Set(words.filter { word in
+                        word.count >= 2 && GameWordEligibility.isPlayable(word)
+                            && Set(word).isSubset(of: Set(mission.letters))
+                    })
+                    #expect(answers == ["вор", "ров", "ор"])
+                    #expect(OrdinaryVictoryRules.baseScore(foundWords: answers, validWords: answers) == 15)
+                    #expect(AtlasJourney.campaignWordGoal(mission.chapterLetterCount) == 3)
+                    #expect(issues.contains { $0.contains("15 из 20") })
+                    #expect(!issues.contains { $0.contains("Доступно только") })
+                }
+            }
+        }
+        #expect(checked == 245)
+    }
+
+    @Test @MainActor func unreachableCampaignReplacementKeepsSavedPartyUntilPreparationSucceeds() async throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        settings.enabledAuthors = ["С. И. Ожегов"]
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: readOnlyDictionarySourceURL())
+        let progress = GameProgressManager(defaults: defaults)
+        let savedID = UUID()
+        let oldWords = ["вор", "ров", "ор"]
+        progress.saveProgress(letters: Array("ров"), foundWords: ["ор"], validWords: oldWords,
+                              score: 17, level: 1, pathMode: .tutorial,
+                              tutorialMission: .ditch, activeGameID: savedID)
+        let model = GameViewModel(dictionaryManager: dictionary,
+                                  generator: LetterSetGenerator(dictionary: dictionary),
+                                  gameLogic: GameLogic(), progressManager: progress,
+                                  statsManager: StatsManager(defaults: defaults),
+                                  journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                  tutorialProgressManager: TutorialProgressManager(defaults: defaults),
+                                  tutorialMission: .ditch)
+
+        model.resetGame()
+        for _ in 0..<100 where model.isPreparing {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(model.preparationFailed)
+        #expect(model.preparationFailureMessage?.contains("15 из 20") == true)
+        #expect(model.letters == Array("ров"))
+        #expect(model.foundWords == ["ор"])
+        let saved = try #require(progress.loadProgress(pathMode: .tutorial))
+        #expect(saved.activeGameID == savedID)
+        #expect(saved.letters == Array("ров"))
+        #expect(saved.foundWords == ["ор"])
+        #expect(saved.score == 17)
+    }
+
     @Test func filteredDictionaryStillSupportsSevenAndNineLetterFreeFlightTargets() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

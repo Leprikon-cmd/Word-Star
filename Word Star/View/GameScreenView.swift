@@ -16,6 +16,7 @@ struct GameScreenView: View {
     let onSkipTutorial: () -> Void
     let onExitTutorialToHome: () -> Void
     let onExitArchive: () -> Void
+    let onOpenSettings: () -> Void
     @StateObject private var viewModel: GameViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -53,7 +54,8 @@ struct GameScreenView: View {
          onFinishTutorialStage: @escaping () -> Void = {},
          onSkipTutorial: @escaping () -> Void = {},
          onExitTutorialToHome: @escaping () -> Void = {},
-         onExitArchive: @escaping () -> Void = {}) {
+         onExitArchive: @escaping () -> Void = {},
+         onOpenSettings: @escaping () -> Void = {}) {
         self.forceNewGame = forceNewGame
         self.journeyChapterLetterCount = journeyChapterLetterCount
         self.tutorialMission = tutorialMission
@@ -64,6 +66,7 @@ struct GameScreenView: View {
         self.onSkipTutorial = onSkipTutorial
         self.onExitTutorialToHome = onExitTutorialToHome
         self.onExitArchive = onExitArchive
+        self.onOpenSettings = onOpenSettings
         _viewModel = StateObject(wrappedValue: {
             return GameViewModel(dictionaryManager: dictionaryManager,
                                  generator: LetterSetGenerator(dictionary: dictionaryManager),
@@ -93,6 +96,7 @@ struct GameScreenView: View {
         self.onSkipTutorial = {}
         self.onExitTutorialToHome = {}
         self.onExitArchive = {}
+        self.onOpenSettings = {}
         _viewModel = StateObject(wrappedValue: fixture)
     }
     #endif
@@ -278,9 +282,19 @@ struct GameScreenView: View {
                     .buttonStyle(AtlasButtonStyle())
                 }
             } else if viewModel.preparationFailed {
-                AtlasModal(title: "Не удалось подобрать набор с выбранными словарями") {
-                    Button("Повторить") { viewModel.retryPreparation() }
-                        .buttonStyle(AtlasButtonStyle(primary: true))
+                AtlasModal(title: viewModel.preparationFailureMessage == nil
+                           ? "Не удалось подобрать набор с выбранными словарями"
+                           : "Миссия недостижима с выбранными источниками") {
+                    if let message = viewModel.preparationFailureMessage {
+                        Text(message + " Включите дополнительные источники в настройках.")
+                            .font(.body).multilineTextAlignment(.center)
+                        Button("Настройки словарей", action: onOpenSettings)
+                            .buttonStyle(AtlasButtonStyle(primary: true))
+                            .accessibilityIdentifier("atlas-campaign-unreachable-settings")
+                    } else {
+                        Button("Повторить") { viewModel.retryPreparation() }
+                            .buttonStyle(AtlasButtonStyle(primary: true))
+                    }
                     Button(viewModel.letters.isEmpty ? "Назад" : "Вернуться к партии") {
                         viewModel.cancelPreparation()
                         if viewModel.letters.isEmpty { dismiss() }
@@ -678,7 +692,9 @@ struct GameScreenView: View {
     }
 
     private func requestRestart() {
-        if !viewModel.foundWords.isEmpty || viewModel.score != 0 || viewModel.isSurrendered || viewModel.isLevelPassed {
+        if (viewModel.tutorialMission != nil && !viewModel.letters.isEmpty)
+            || !viewModel.foundWords.isEmpty || viewModel.score != 0
+            || viewModel.isSurrendered || viewModel.isLevelPassed {
             confirmRestart = true
         } else { clearTransientEffectsToken += 1; viewModel.resetGame() }
     }

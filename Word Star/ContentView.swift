@@ -185,7 +185,8 @@ struct ContentView: View {
                            onShowJourneyMap: { showJourneyMap() },
                            onFinishTutorialStage: { returnFromMission(selectedMission) },
                            onSkipTutorial: { skipTutorial() },
-                           onExitTutorialToHome: { exitTutorialToHome() })
+                           onExitTutorialToHome: { exitTutorialToHome() },
+                           onOpenSettings: { navigate(to: .settings) })
         case .guidedFiveGame:
             let savedIntro = progressManager.loadProgress(pathMode: .guidedFive)
             GameScreenView(forceNewGame: savedIntro?.isLevelPassed == true,
