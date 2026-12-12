@@ -673,7 +673,7 @@ struct GameScreenView: View {
             .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title2))
             Text(viewModel.isGuidedTutorialStage
                 ? "Заработано очков"
-                : viewModel.scorePresentation.victoryProgressLabel)
+                : "К победе: \(viewModel.victoryProgressScore) из \(viewModel.victoryThreshold)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(AtlasTheme.secondary)
                 .lineLimit(1)
@@ -684,7 +684,7 @@ struct GameScreenView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(viewModel.isGuidedTutorialStage
             ? "Заработано очков: \(viewModel.score)"
-            : "Заработано очков: \(viewModel.scorePresentation.earnedLabel). \(viewModel.scorePresentation.victoryProgressLabel)")
+            : "Заработано очков: \(viewModel.score). Очки к победе: \(viewModel.victoryProgressScore)")
         .accessibilityValue(viewModel.hasAttainableVictoryThreshold
             ? "Порог победы: \(viewModel.victoryThreshold) очков"
             : "Порог победы недоступен для этого сохранённого набора")
