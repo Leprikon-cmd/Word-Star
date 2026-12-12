@@ -665,30 +665,26 @@ struct GameScreenView: View {
     }
 
     private var score: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "star.fill").foregroundStyle(AtlasTheme.gold)
-            Text("\(viewModel.victoryProgressScore)").monospacedDigit()
-            if !viewModel.isGuidedTutorialStage && viewModel.hasAttainableVictoryThreshold {
-                Text("/ \(viewModel.victoryThreshold)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AtlasTheme.secondary)
-                    .accessibilityHidden(true)
-            } else if !viewModel.isGuidedTutorialStage {
-                Text("порог недоступен")
-                    .font(.caption)
-                    .foregroundStyle(AtlasTheme.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "star.fill").foregroundStyle(AtlasTheme.gold)
+                Text("\(viewModel.score)").monospacedDigit()
             }
+            .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title2))
+            Text(viewModel.isGuidedTutorialStage
+                ? "Заработано очков"
+                : viewModel.scorePresentation.victoryProgressLabel)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(AtlasTheme.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
-        .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title2))
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(viewModel.isGuidedTutorialStage
-            ? "Очки: \(viewModel.score)"
-            : "Очки к победе: \(viewModel.victoryProgressScore)")
+            ? "Заработано очков: \(viewModel.score)"
+            : "Заработано очков: \(viewModel.scorePresentation.earnedLabel). \(viewModel.scorePresentation.victoryProgressLabel)")
         .accessibilityValue(viewModel.hasAttainableVictoryThreshold
             ? "Порог победы: \(viewModel.victoryThreshold) очков"
             : "Порог победы недоступен для этого сохранённого набора")

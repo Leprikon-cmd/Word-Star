@@ -504,6 +504,13 @@ final class GameViewModel: ObservableObject {
     var victoryProgressScore: Int {
         baseFoundWordScore + (seedWordFound && seedWord.map(validWords.contains) == true ? 10 : 0)
     }
+    var scorePresentation: GameScorePresentation {
+        GameScorePresentation.make(earnedScore: score, foundWords: foundWords,
+                                   validWords: validWords, seedWord: seedWord,
+                                   seedWordFound: seedWordFound, pathMode: pathMode,
+                                   victoryThreshold: victoryThreshold,
+                                   fullSetBonusIsAvailable: challengeBonusGranted || remainingValidWordCount > 0)
+    }
     var isViewingArchivedGame: Bool { archivedGameID != nil }
 
     func tryAddWord(_ word: String) {
@@ -582,12 +589,7 @@ final class GameViewModel: ObservableObject {
     }
 
     var maximumStars: Int {
-        let admissibleWords = Set(validWords)
-        let base = admissibleWords.reduce(0) { $0 + Self.stars(forLength: $1.count) }
-        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
-        let fullSetBonus = pathMode != .tutorial && (challengeBonusGranted || remainingValidWordCount > 0)
-            ? admissibleWords.count * 5 : 0
-        return base + seedBonus + fullSetBonus
+        scorePresentation.maximumEarnableScore
     }
 
     var isGuidedTutorialStage: Bool { pathMode == .tutorial || pathMode == .guidedFive }

@@ -2,6 +2,43 @@ import Foundation
 import Combine
 import CryptoKit
 
+/// Keeps the earned total, the field's full-set maximum, and victory progress
+/// visibly separate without changing any stored score or scoring rule.
+struct GameScorePresentation: Equatable {
+    let earnedScore: Int
+    let maximumEarnableScore: Int
+    let victoryProgressScore: Int
+    let victoryThreshold: Int
+
+    var earnedLabel: String { "Заработано: \(earnedScore)" }
+    var maximumLabel: String { "Максимум поля: \(maximumEarnableScore)" }
+    var victoryProgressLabel: String {
+        victoryThreshold > 0
+            ? "К победе: \(victoryProgressScore) из \(victoryThreshold)"
+            : "К победе: порог недоступен"
+    }
+
+    static func make(earnedScore: Int, foundWords: [String], validWords: [String],
+                     seedWord: String?, seedWordFound: Bool, pathMode: GamePathMode?,
+                     victoryThreshold: Int, fullSetBonusIsAvailable: Bool) -> GameScorePresentation {
+        let admissibleWords = Set(validWords)
+        let maximumBaseScore = OrdinaryVictoryRules.baseScore(foundWords: admissibleWords,
+                                                               validWords: admissibleWords)
+        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
+        let fullSetBonus = pathMode == .tutorial || pathMode == .guidedFive || !fullSetBonusIsAvailable
+            ? 0 : admissibleWords.count * 5
+        let baseProgress = OrdinaryVictoryRules.baseScore(foundWords: foundWords,
+                                                           validWords: admissibleWords)
+        let progressSeedBonus = seedWordFound && seedWord.map(admissibleWords.contains) == true ? 10 : 0
+        return GameScorePresentation(
+            earnedScore: earnedScore,
+            maximumEarnableScore: maximumBaseScore + seedBonus + fullSetBonus,
+            victoryProgressScore: baseProgress + progressSeedBonus,
+            victoryThreshold: victoryThreshold
+        )
+    }
+}
+
 enum GamePathMode: String, Codable, Sendable {
     case free
     case journey
@@ -526,11 +563,16 @@ struct GameSnapshot: Codable {
     }
 
     var boardMaximumStars: Int {
-        let admissibleWords = Set(validWords)
-        let wordStars = admissibleWords.reduce(0) { $0 + GameViewModel.stars(forLength: $1.count) }
-        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
-        let fullSetBonus = pathMode == .tutorial || pathMode == .guidedFive ? 0 : admissibleWords.count * 5
-        return wordStars + seedBonus + fullSetBonus
+        scorePresentation.maximumEarnableScore
+    }
+
+    var scorePresentation: GameScorePresentation {
+        GameScorePresentation.make(earnedScore: score, foundWords: foundWords,
+                                   validWords: validWords, seedWord: seedWord,
+                                   seedWordFound: seedWordFound == true || seedWord.map(foundWords.contains) == true,
+                                   pathMode: pathMode, victoryThreshold: victoryThreshold,
+                                   fullSetBonusIsAvailable: challengeBonusGranted == true
+                                    || !Self.wordsAreComplete(found: foundWords, valid: validWords))
     }
 
     var victoryThreshold: Int {
