@@ -35,13 +35,13 @@ struct GameBoardView: View {
 #endif
                                  guard !word.isEmpty else { return }
                                  let before = viewModel.foundWords
-                                 viewModel.tryAddWord(word)
+                                 let trace = AtlasGestureTrace(word: word,
+                                     visitedIndices: capture.visitedIndices,
+                                     letterPositions: capture.letterPositions,
+                                     pathPoints: capture.pathPoints)
+                                 viewModel.tryAddWord(word, gestureTrace: trace)
                                  let after = viewModel.foundWords
                                  if after.count > before.count && after.contains(word) {
-                                     viewModel.recordGestureTrace(AtlasGestureTrace(word: word,
-                                         visitedIndices: capture.visitedIndices,
-                                         letterPositions: capture.letterPositions,
-                                         pathPoints: capture.pathPoints))
                                      onNewWordFound(word)
                                      beginVictoryReveal()
                                      UIAccessibility.post(notification: .announcement, argument: "Новое созвездие: \(word)")

@@ -540,13 +540,20 @@ struct Word_StarTests {
                                            validWords: ["кот", "ок", "то"], score: 10, level: 1,
                                            activeGameID: id))
         let model = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
-        model.tryAddWord("кот")
+        let points = (0..<3).map {
+            AtlasTracePoint(normalized: CGPoint(x: 0.2 + Double($0) * 0.3, y: 0.5),
+                            in: CGSize(width: 100, height: 100))
+        }
+        let trace = AtlasGestureTrace(word: "кот", visitedIndices: [0, 1, 2],
+                                      letterPositions: points, pathPoints: points)
+        model.tryAddWord("кот", gestureTrace: trace)
         #expect(model.hasFoundAllValidWords)
         #expect(model.showWinDialog)
         #expect(!model.showAllWordsCelebration)
         #expect(progress.wonGames.count == 1)
         #expect(progress.wonGames[0].hasFoundAllWordsAchievement)
         #expect(progress.wonGames[0].activeGameID == id)
+        #expect(progress.wonGames[0].gestureTraces == [trace])
     }
 
     @Test @MainActor func completedPartyCannotBeConvertedToSurrender() throws {
@@ -1119,6 +1126,100 @@ struct Word_StarTests {
 
         #expect(trace.constellationSegments == [AtlasTraceSegment(start: positions[0], end: positions[1])])
         #expect(trace.uniqueVisitedIndices == [0, 1, 2])
+    }
+
+    @Test @MainActor func acceptedWordPersistsItsGestureAtomicallyAndRejectsBadOrDuplicateInput() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let activeID = UUID(uuidString: "00000000-0000-0000-0000-000000000417")!
+        progress.saveProgress(letters: Array("кот"), foundWords: [], validWords: ["кот", "ок", "то"],
+                              score: 0, level: 1, activeGameID: activeID)
+        let vm = makeViewModel(dictionary: dictionary, progress: progress, defaults: defaults)
+        let points = (0..<2).map {
+            AtlasTracePoint(normalized: CGPoint(x: 0.2 + Double($0) * 0.3, y: 0.5),
+                            in: CGSize(width: 100, height: 100))
+        }
+        let trace = AtlasGestureTrace(word: "ок", visitedIndices: [0, 1],
+                                      letterPositions: points, pathPoints: points)
+
+        vm.tryAddWord("ок", gestureTrace: trace)
+
+        let saved = try #require(progress.loadProgress())
+        #expect(saved.activeGameID == activeID)
+        #expect(saved.letters == Array("кот"))
+        #expect(Set(saved.validWords) == Set(["кот", "ок", "то"]))
+        #expect(saved.foundWords == ["ок"])
+        #expect(saved.score == 5)
+        #expect(saved.level == 1)
+        #expect(saved.pathMode == nil)
+        #expect(saved.gestureTraces == [trace])
+
+        let mismatchedTrace = AtlasGestureTrace(word: "то", visitedIndices: [1, 2],
+                                                letterPositions: points, pathPoints: points)
+        vm.tryAddWord("абв", gestureTrace: AtlasGestureTrace(word: "абв", visitedIndices: [0],
+                                                              letterPositions: points, pathPoints: points))
+        vm.tryAddWord("ок", gestureTrace: mismatchedTrace)
+        let afterRejectedInputs = try #require(progress.loadProgress())
+        #expect(afterRejectedInputs.foundWords == ["ок"])
+        #expect(afterRejectedInputs.score == 5)
+        #expect(afterRejectedInputs.gestureTraces == [trace])
+
+        let plainSuite = "WordStar.UnitTest.PlainInput.\(UUID().uuidString)"
+        let plainDefaults = UserDefaults(suiteName: plainSuite)!
+        defer { plainDefaults.removePersistentDomain(forName: plainSuite) }
+        let plainProgress = GameProgressManager(defaults: plainDefaults)
+        plainProgress.saveProgress(letters: Array("кот"), foundWords: [], validWords: ["кот", "ок", "то"],
+                                   score: 0, level: 1)
+        let plainVM = makeViewModel(dictionary: DictionaryManager(settings: SettingsManager(defaults: plainDefaults),
+                                                                  dictionaryURL: nil),
+                                    progress: plainProgress, defaults: plainDefaults)
+        plainVM.tryAddWord("ок")
+        #expect(plainProgress.loadProgress()?.gestureTraces?.isEmpty == true)
+        #expect(plainProgress.loadProgress()?.foundWords == ["ок"])
+    }
+
+    @Test @MainActor func gestureAddedToArchivedGameKeepsItsIDAndDoesNotReplaceCurrentParty() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: nil)
+        let progress = GameProgressManager(defaults: defaults)
+        let archiveID = UUID(uuidString: "00000000-0000-0000-0000-000000000418")!
+        let currentID = UUID(uuidString: "00000000-0000-0000-0000-000000000419")!
+        let archived = GameSnapshot(letters: Array("кот"), foundWords: ["кот"],
+                                    validWords: ["кот", "ок"], score: 5, level: 1,
+                                    victoryRegistered: true, activeGameID: archiveID)
+        let current = GameSnapshot(letters: Array("сон"), foundWords: [],
+                                   validWords: ["сон", "нос"], score: 0, level: 3,
+                                   activeGameID: currentID)
+        progress.saveProgress(archived)
+        progress.saveProgress(current)
+        let points = (0..<2).map {
+            AtlasTracePoint(normalized: CGPoint(x: 0.25 + Double($0) * 0.25, y: 0.5),
+                            in: CGSize(width: 100, height: 100))
+        }
+        let trace = AtlasGestureTrace(word: "ок", visitedIndices: [0, 1],
+                                      letterPositions: points, pathPoints: points)
+        let vm = GameViewModel(dictionaryManager: dictionary,
+                               generator: LetterSetGenerator(dictionary: dictionary),
+                               gameLogic: GameLogic(), progressManager: progress,
+                               statsManager: StatsManager(defaults: defaults),
+                               journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                               archivedSnapshot: try #require(progress.wonGame(id: archiveID)))
+
+        vm.tryAddWord("ок", gestureTrace: trace)
+
+        let updatedArchive = try #require(progress.wonGame(id: archiveID))
+        let stillCurrent = try #require(progress.loadProgress())
+        #expect(updatedArchive.activeGameID == archiveID)
+        #expect(updatedArchive.foundWords == ["кот", "ок"])
+        #expect(updatedArchive.gestureTraces == [trace])
+        #expect(stillCurrent.activeGameID == currentID)
+        #expect(stillCurrent.letters == Array("сон"))
+        #expect(stillCurrent.foundWords.isEmpty)
     }
 
     @Test func seedWordGetsOneExactBonusAndPersistsAfterResume() {

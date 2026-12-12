@@ -488,12 +488,6 @@ final class GameViewModel: ObservableObject {
         }
     }
 
-    func recordGestureTrace(_ trace: AtlasGestureTrace) {
-        guard foundWords.contains(trace.word), !gestureTraces.contains(where: { $0.word == trace.word }) else { return }
-        gestureTraces.append(trace)
-        saveProgress()
-    }
-
     func loadState(letters: [Character], validWords: [String], foundWords: Set<String>) {
         self.letters = letters
         self.validWords = Self.sortedWords(validWords)
@@ -568,7 +562,7 @@ final class GameViewModel: ObservableObject {
     }
     var isViewingArchivedGame: Bool { archivedGameID != nil }
 
-    func tryAddWord(_ word: String) {
+    func tryAddWord(_ word: String, gestureTrace: AtlasGestureTrace? = nil) {
         guard !isSurrendered, pathMode != .tutorial || !isLevelPassed || isViewingArchivedGame else { return }
         if pathMode == .tutorial, tutorialMission == .firstStars, !isViewingArchivedGame,
            !foundWords.contains("сон"), word != "сон" {
@@ -583,6 +577,10 @@ final class GameViewModel: ObservableObject {
             let demonstrationWasAlreadyFound = foundWords.contains("сон")
             let hadAllWordsBeforeAdding = allWordsAchievementEarned
             foundWords.append(word)
+            if let gestureTrace, gestureTrace.word == word,
+               !gestureTraces.contains(where: { $0.word == word }) {
+                gestureTraces.append(gestureTrace)
+            }
             if pathMode == .tutorial, tutorialMission == .firstStars,
                demonstrationWasAlreadyFound, word != "сон" {
                 tutorialIndependentWordFound = true
