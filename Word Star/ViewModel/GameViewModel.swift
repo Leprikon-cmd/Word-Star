@@ -562,7 +562,7 @@ final class GameViewModel: ObservableObject {
                                    seedWordFound: seedWordFound, pathMode: pathMode,
                                    victoryThreshold: victoryThreshold,
                                    fullSetBonusIsAvailable: challengeBonusGranted || remainingValidWordCount > 0,
-                                   letters: letters,
+                                   letterCount: letters.count,
                                    tutorialMission: tutorialMission,
                                    isVictory: isLevelPassed, victoryRegistered: victoryRegistered)
     }

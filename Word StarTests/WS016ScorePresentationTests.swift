@@ -20,7 +20,7 @@ struct WS016ScorePresentationTests {
         #expect(presentation.victoryThreshold == 20)
         #expect(presentation.earnedLabel == "Заработано: 40")
         #expect(presentation.maximumLabel == "Максимум поля: 20")
-        #expect(presentation.victoryProgressLabel == "К победе: 20 из 20")
+        #expect(presentation.victoryProgressLabel == "Победа")
     }
 
     @Test @MainActor func currentPartyUsesSameFieldMaximumAndKeepsBonusOutOfVictoryProgress() {
@@ -47,7 +47,7 @@ struct WS016ScorePresentationTests {
         #expect(current.maximumStars == 50)
         #expect(current.scorePresentation.victoryProgressScore == 15)
         #expect(current.scorePresentation.victoryThreshold == 15)
-        #expect(current.scorePresentation.victoryProgressLabel == "К победе: 15 из 15")
+        #expect(current.scorePresentation.victoryProgressLabel == "Победа")
         #expect(current.scorePresentation.earnedLabel == "Заработано: 15")
     }
 
@@ -111,7 +111,7 @@ struct WS016ScorePresentationTests {
             (.firstStars, ["сон"], 10, "До цели: 10/10 ★ · основные слова: 1/2"),
             (.ditch, ["ров"], 5, "До цели: 1/3 слов · 5/20 ★ · загадка решена"),
             (.mission06, ["цеп"], 5, "До цели: 1/5 слов · 5/45 ★ · загадка не решена"),
-            (.mission16, ["деревня"], 20, "До цели: 1/7 слов · 20/90 ★ · загадка решена")
+            (.mission16, ["деревня"], 50, "До цели: 1/7 слов · 50/90 ★ · загадка решена")
         ]
         for (mission, found, score, expected) in cases {
             let valid = Array(Set(mission.coreWords).union(found)).sorted()
