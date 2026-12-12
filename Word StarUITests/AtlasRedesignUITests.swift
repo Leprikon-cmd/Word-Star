@@ -628,6 +628,14 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(element(flightID, in: flightFirst).waitForExistence(timeout: 8))
         XCTAssertEqual(element("atlas-letter-0", in: flightFirst).label.lowercased(), "к")
         XCTAssertFalse(flightFirst.alerts["Заменить сохранённую партию?"].exists)
+
+        let singleCampaign = launch(["--atlas-screen", "home", "--atlas-state", "both-resumes",
+                                     "--atlas-no-save", "--atlas-both-resumes", "--atlas-campaign-mission", "6"])
+        let simpleContinue = element("atlas-continue", in: singleCampaign)
+        XCTAssertTrue(simpleContinue.waitForExistence(timeout: 8))
+        XCTAssertEqual(simpleContinue.label, "Продолжить")
+        XCTAssertFalse(element("atlas-continue-campaign", in: singleCampaign).exists)
+        XCTAssertFalse(element("atlas-continue-flight", in: singleCampaign).exists)
     }
 
     @MainActor func testHomeAndHelpStayReachableWithLargeText() {

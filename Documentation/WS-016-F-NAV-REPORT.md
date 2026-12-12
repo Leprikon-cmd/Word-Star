@@ -12,7 +12,7 @@
 
 ## Проверено
 
-Команда: `xcodebuild test -project 'Word Star.xcodeproj' -scheme 'Word Star' -destination 'platform=iOS Simulator,id=7C58E0AE-193B-4071-AB18-ABADBECEF0B2' -derivedDataPath /tmp/atlas-ws016-f-nav-derived -resultBundlePath /tmp/atlas-ws016-f-nav-test-3.xcresult -only-testing:Word StarUITests/AtlasRedesignUITests/testCampaignAndFreeFlightResumeIndependentlyInEitherOrder`
+Команда: `xcodebuild test -project 'Word Star.xcodeproj' -scheme 'Word Star' -destination 'platform=iOS Simulator,id=7C58E0AE-193B-4071-AB18-ABADBECEF0B2' -derivedDataPath /tmp/atlas-ws016-f-nav-derived -resultBundlePath /tmp/atlas-ws016-f-nav-test-final.xcresult -only-testing:Word StarUITests/AtlasRedesignUITests/testCampaignAndFreeFlightResumeIndependentlyInEitherOrder`
 
 Результат: `TEST SUCCEEDED` на `WS-016-D iPhone 17 Pro`, iOS 26.5. Тест подтвердил:
 
@@ -20,6 +20,7 @@
 2. Свободный полёт открывается с главной после кампании с тем же UUID, буквами и списком слов.
 3. Свободный полёт открывается первым, затем кампания открывается с сохранёнными UUID и содержимым.
 4. Совпадающий свободный полёт продолжается из списка кампаний без диалога замены.
+5. При одной сохранённой кампании на главной остаётся прежняя одиночная кнопка «Продолжить».
 
 `git diff --check` прошёл.
 
