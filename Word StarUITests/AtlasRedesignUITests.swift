@@ -980,7 +980,9 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["до"].firstMatch.exists)
         let found = app.staticTexts["дуб"].firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !found.isHittable { app.swipeUp() }
+        let wordTable = app.tables.firstMatch
+        XCTAssertTrue(wordTable.exists)
+        for _ in 0..<4 where !found.isHittable { wordTable.swipeUp() }
         XCTAssertTrue(found.isHittable)
         found.tap()
         XCTAssertTrue(app.staticTexts["СТАТЬЯ СЛОВАРЯ"].waitForExistence(timeout: 5))
