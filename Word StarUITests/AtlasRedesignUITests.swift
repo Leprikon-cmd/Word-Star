@@ -947,7 +947,7 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["СТАТЬЯ СЛОВАРЯ"].waitForExistence(timeout: 5))
     }
 
-    @MainActor func testBoardSwipeListAndRestart() {
+    @MainActor func testBoardSwipeListAndRestart() throws {
         let app = launch(["--atlas-state", "progress", "--atlas-legacy-campaign-count", "35"])
         let first = element("atlas-letter-0", in: app)
         XCTAssertTrue(first.waitForExistence(timeout: 40))
