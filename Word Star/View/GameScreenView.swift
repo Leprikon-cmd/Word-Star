@@ -572,7 +572,8 @@ struct GameScreenView: View {
                 .frame(maxWidth: 500, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel([mission.goalDescription(validWords: viewModel.validWords), viewModel.tutorialObjectiveProgress,
-                                     tutorialHint].compactMap { $0 }.joined(separator: " "))
+                                     viewModel.tutorialCoreProgress, tutorialHint]
+                    .compactMap { $0 }.joined(separator: " "))
                 .accessibilityIdentifier("atlas-tutorial-objective")
                 if mission == .firstStars && viewModel.foundWords.isEmpty {
                     Text("Звёзды за первое слово появятся у счётчика справа.")

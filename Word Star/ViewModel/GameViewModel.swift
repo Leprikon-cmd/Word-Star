@@ -590,21 +590,24 @@ final class GameViewModel: ObservableObject {
     var isGuidedTutorialStage: Bool { pathMode == .tutorial || pathMode == .guidedFive }
 
     var tutorialMissionProgress: Int {
-        guard let mission = tutorialMission else { return 0 }
-        return Set(foundWords).intersection(mission.coreWords).count
+        Set(foundWords).intersection(tutorialCoreWords).count
+    }
+
+    var tutorialCoreWords: Set<String> {
+        guard let mission = tutorialMission else { return [] }
+        return mission.coreWords(for: letters, validWords: validWords) ?? []
     }
 
     var tutorialCoreProgress: String? {
         guard let mission = tutorialMission else { return nil }
-        let total = mission.coreWords.count
+        let total = tutorialCoreWords.count
         let found = tutorialMissionProgress
         let percent = total == 0 ? 0 : found * 100 / total
         return "Основные слова: \(found)/\(total) · \(percent)%"
     }
 
     var tutorialCoreMaximumStars: Int {
-        guard let mission = tutorialMission else { return 0 }
-        return mission.coreWords.reduce(0) { $0 + Self.stars(forLength: $1.count) }
+        tutorialCoreWords.reduce(0) { $0 + Self.stars(forLength: $1.count) }
     }
 
     var tutorialCoreBonusSummary: String? {
@@ -613,8 +616,8 @@ final class GameViewModel: ObservableObject {
     }
 
     var tutorialBonusWordsFound: Int {
-        guard let mission = tutorialMission else { return 0 }
-        return Set(foundWords).subtracting(mission.coreWords).count
+        guard tutorialMission != nil else { return 0 }
+        return Set(foundWords).subtracting(tutorialCoreWords).count
     }
 
     var tutorialObjectiveProgress: String? {

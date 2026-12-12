@@ -59,6 +59,17 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
     var displayTitle: String { record.title }
     var chapterIndex: Int { record.chapterIndex }
 
+    func coreWords(for letters: [Character], validWords: [String]) -> Set<String>? {
+        let board = letters.sorted()
+        if board == self.letters.sorted(), record.coreWords.isSubset(of: Set(validWords)) {
+            return record.coreWords
+        }
+        if self == .mission33, board == Array("заморозка").sorted(), validWords.contains("заморозка") {
+            return ["заморозка"]
+        }
+        return nil
+    }
+
     var letters: [Character] {
         switch self {
         default: record.letters
@@ -356,10 +367,7 @@ struct GameSnapshot: Codable {
 
     func matchesTutorialBoard(_ mission: AtlasTutorialMission) -> Bool {
         guard tutorialMission == mission else { return false }
-        if letters.sorted() == mission.letters.sorted() { return true }
-        return mission == .mission33
-            && letters.sorted() == Array("заморозка").sorted()
-            && validWords.contains("заморозка")
+        return mission.coreWords(for: letters, validWords: validWords) != nil
     }
 
     let foundWords: [String]
