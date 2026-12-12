@@ -1783,6 +1783,12 @@ struct Word_StarTests {
     }
 
     @Test func thirtyFiveMissionBankIsFixedPlayableAndAllowsReusingLetters() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let dictionary = DictionaryManager(settings: SettingsManager(defaults: defaults),
+                                           dictionaryURL: readOnlyDictionarySourceURL())
+        let availableWords = dictionary.getWords()
+
         #expect(AtlasConstellationMissionBank.records.count == 35)
         #expect(AtlasConstellationMissionBank.records.map(\.id) == Array(1...35))
         #expect(Dictionary(grouping: AtlasConstellationMissionBank.records, by: \.chapterIndex)
@@ -1791,12 +1797,13 @@ struct Word_StarTests {
         #expect(Set(positions).count == 35)
 
         for mission in AtlasTutorialMission.allCases {
-            let set = try #require(AtlasTutorialMission.makeSet(for: mission, from: mission.coreWords))
+            let set = try #require(AtlasTutorialMission.makeSet(for: mission, from: availableWords))
             #expect(mission.coreWords.isSubset(of: set.words))
             for word in set.words {
                 #expect(Set(word).isSubset(of: Set(set.letters)))
             }
         }
+        #expect(AtlasTutorialMission.makeSet(for: .arch, from: AtlasTutorialMission.arch.coreWords) == nil)
         let repeated = AtlasTutorialMission.makeSet(for: .firstStars,
                                                     from: ["сон", "нос", "снос", "сонно", "сносно", "снег"])
         #expect(repeated?.words == Set(["сон", "нос", "снос", "сонно", "сносно"]))
