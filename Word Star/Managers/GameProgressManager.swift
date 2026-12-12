@@ -185,6 +185,28 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
         return issues
     }
 
+    /// Checks the authored win condition for a restored snapshot. Older
+    /// campaign missions only require the riddle, word count, and star goal;
+    /// their additional core words remain helpful milestones, not prerequisites.
+    func restoredSnapshotRecoveryIssues(matchingWords matching: Set<String>) -> [String] {
+        guard self != .firstStars else { return reachabilityIssues(matchingWords: matching) }
+
+        var issues: [String] = []
+        if let answer = riddleAnswer(validWords: Array(matching)), !matching.contains(answer) {
+            issues.append("В сохранённом наборе нет ответа на загадку.")
+        }
+        let wordGoal = AtlasJourney.campaignWordGoal(chapterLetterCount)
+        if matching.count < wordGoal {
+            issues.append("В сохранённом наборе только \(matching.count) из \(wordGoal) нужных слов.")
+        }
+        let maximumStars = OrdinaryVictoryRules.baseScore(foundWords: matching, validWords: matching)
+        let starGoal = AtlasJourney.campaignStarGoal(chapterLetterCount)
+        if maximumStars < starGoal {
+            issues.append("За все слова снимка можно набрать максимум \(maximumStars) из \(starGoal) ★.")
+        }
+        return issues
+    }
+
     static func makeSet(for mission: AtlasTutorialMission, from words: Set<String>) -> LetterSet? {
         // The board constrains the alphabet, not tile multiplicity: a player may
         // leave a tile and return to it, matching the free-play generator's rule.

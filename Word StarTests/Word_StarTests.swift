@@ -400,6 +400,48 @@ struct Word_StarTests {
         }
     }
 
+    @Test @MainActor func restoredMissionsThreeAndFiveDoNotRequireOptionalCoreWords() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsManager(defaults: defaults)
+        settings.enabledAuthors = Set(SettingsManager.supportedAuthors)
+        let dictionary = DictionaryManager(settings: settings, dictionaryURL: readOnlyDictionarySourceURL())
+        let wordPool = dictionary.getWords()
+
+        for missionNumber in [3, 5] {
+            let mission = AtlasTutorialMission(rawValue: missionNumber)!
+            let matching = AtlasTutorialMission.matchingWords(for: mission, from: wordPool)
+            let answer = try #require(mission.riddleAnswer(validWords: Array(matching)))
+            let optionalCore = try #require(mission.coreWords.subtracting([answer]).first)
+            let storedWords = matching.subtracting([optionalCore])
+            let maximumStars = OrdinaryVictoryRules.baseScore(foundWords: storedWords,
+                                                               validWords: storedWords)
+
+            #expect(mission.meetsGoal(foundWords: Array(storedWords), validWords: Array(storedWords),
+                                      score: maximumStars, independentWordFound: true))
+            #expect(mission.reachabilityIssues(matchingWords: storedWords)
+                .contains("Не хватает основных слов миссии."))
+            #expect(mission.restoredSnapshotRecoveryIssues(matchingWords: storedWords).isEmpty)
+
+            let found = Array(storedWords.subtracting([answer]).prefix(1))
+            let snapshot = GameSnapshot(letters: mission.letters, foundWords: found,
+                                       validWords: Array(storedWords), score: 0, level: 1,
+                                       pathMode: .tutorial, tutorialMission: mission)
+            let progress = GameProgressManager(defaults: defaults)
+            progress.saveProgress(snapshot)
+            let model = GameViewModel(dictionaryManager: dictionary,
+                                      generator: LetterSetGenerator(dictionary: dictionary),
+                                      gameLogic: GameLogic(), progressManager: progress,
+                                      statsManager: StatsManager(defaults: defaults),
+                                      journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                      tutorialProgressManager: TutorialProgressManager(defaults: defaults),
+                                      tutorialMission: mission)
+
+            #expect(model.tutorialRecoveryMessage == nil,
+                    "Restored mission \(missionNumber) can still meet its authored goal without \(optionalCore)")
+        }
+    }
+
     @Test func filteredDictionaryStillSupportsSevenAndNineLetterFreeFlightTargets() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

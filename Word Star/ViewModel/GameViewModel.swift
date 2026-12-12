@@ -38,7 +38,9 @@ final class GameViewModel: ObservableObject {
     @Published private(set) var isPreparing = false
     @Published private(set) var preparationFailed = false
     @Published private(set) var preparationFailureMessage: String?
+    @Published private(set) var tutorialRecoveryMessage: String?
 
+    private var tutorialSnapshotRecoveryReason: String?
     private var lastAddedChar: Character?
     private let dictionaryManager: DictionaryManager
     private let progressManager: GameProgressManager
@@ -174,6 +176,7 @@ final class GameViewModel: ObservableObject {
                 progressManager.saveCorrectedLayout(from: saved, letters: correctedLetters,
                                                     archivedGameID: archivedGameID)
             }
+            recalculateTutorialRecoveryIssues()
         }
     }
 
@@ -337,6 +340,7 @@ final class GameViewModel: ObservableObject {
         pathMode = newPathMode
         chapterLetterCount = newPathMode == .journey ? chapterCount : nil
         tutorialMission = newPathMode == .tutorial ? newMission : nil
+        recalculateTutorialRecoveryIssues()
         saveProgress()
     }
 
@@ -374,20 +378,40 @@ final class GameViewModel: ObservableObject {
             || tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue))
     }
 
-    /// Explains why an uncredited restored campaign cannot still be completed
-    /// using the exact word bank stored with that party.
-    var tutorialRecoveryMessage: String? {
+    /// Full-bank reachability is independent of play and is recalculated only
+    /// when a snapshot is loaded or a new set is applied.
+    private func recalculateTutorialRecoveryIssues() {
         guard !isViewingArchivedGame, pathMode == .tutorial,
               let tutorialMission,
               !isSurrendered, !victoryRegistered, !hasRecordedTutorialVictory,
-              !tutorialGoalReached else { return nil }
-
-        let issues = tutorialMission.reachabilityIssues(matchingWords: Set(validWords))
-        if !issues.isEmpty { return issues.joined(separator: " ") }
-        if remainingValidWordCount == 0 {
-            return "Все слова из сохранённого набора уже найдены, но цель миссии не выполнена."
+              !tutorialGoalReached else {
+            tutorialSnapshotRecoveryReason = nil
+            tutorialRecoveryMessage = nil
+            return
         }
-        return nil
+
+        let issues = tutorialMission.restoredSnapshotRecoveryIssues(matchingWords: Set(validWords))
+        tutorialSnapshotRecoveryReason = issues.isEmpty ? nil : issues.joined(separator: " ")
+        updateTutorialRecoveryPresentation()
+    }
+
+    /// Updates only the small current-state label; it does not rebuild the
+    /// word set or recalculate its maximum score.
+    private func updateTutorialRecoveryPresentation() {
+        guard !isViewingArchivedGame, pathMode == .tutorial,
+              !isSurrendered, !victoryRegistered, !hasRecordedTutorialVictory,
+              !tutorialGoalReached else {
+            tutorialRecoveryMessage = nil
+            return
+        }
+
+        if let tutorialSnapshotRecoveryReason {
+            tutorialRecoveryMessage = tutorialSnapshotRecoveryReason
+        } else if remainingValidWordCount == 0 {
+            tutorialRecoveryMessage = "Все слова из сохранённого набора уже найдены, но цель миссии не выполнена."
+        } else {
+            tutorialRecoveryMessage = nil
+        }
     }
 
     var canDrawAnotherBoard: Bool {
@@ -423,6 +447,7 @@ final class GameViewModel: ObservableObject {
             showWinDialog = false
         }
         isSurrendered = true
+        updateTutorialRecoveryPresentation()
         saveProgress()
     }
 
@@ -579,6 +604,9 @@ final class GameViewModel: ObservableObject {
             checkLevelCompletion(tutorialGoalWasReached: tutorialGoalWasReached)
             if !isViewingArchivedGame && isGuidedTutorialStage && hasFoundAllValidWords && tutorialGoalReached { showWinDialog = true }
             if showWinDialog { showAllWordsCelebration = false }
+            if pathMode == .tutorial && (tutorialGoalReached || remainingValidWordCount == 0) {
+                updateTutorialRecoveryPresentation()
+            }
             saveProgress()
         } else {
             result = "❌"
