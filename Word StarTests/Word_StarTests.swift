@@ -1906,6 +1906,98 @@ struct Word_StarTests {
         #expect(reopened.wonGames.map(\.activeGameID) == [id])
     }
 
+    @Test func damagedWonArchiveKeepsReadableWinsAcrossMigrationAndNewVictory() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000501")!
+        let secondID = UUID(uuidString: "00000000-0000-0000-0000-000000000502")!
+        let first = GameSnapshot(letters: Array("кот"), foundWords: ["кот", "то"],
+                                 validWords: ["кот", "ток", "то"], score: 35, level: 1,
+                                 victoryRegistered: true, activeGameID: firstID)
+        let second = GameSnapshot(letters: Array("нос"), foundWords: ["нос", "сон"],
+                                  validWords: ["нос", "сон", "но"], score: 45, level: 1,
+                                  victoryRegistered: true, activeGameID: secondID)
+        let encoder = JSONEncoder()
+        let firstBytes = try encoder.encode(first)
+        let secondBytes = try encoder.encode(second)
+        let secondText = try #require(String(data: secondBytes, encoding: .utf8))
+        let damagedText = secondText.replacingOccurrences(of: "\"postWinMode\":\"normal\"",
+                                                          with: "\"postWinMode\":\"futureMode\"")
+        #expect(damagedText != secondText)
+        let damagedArchive = Data("[\(String(decoding: firstBytes, as: UTF8.self)),\(damagedText)]".utf8)
+        defaults.set(damagedArchive, forKey: "won_games_archive_v1")
+        defaults.set(try encoder.encode(second), forKey: "progress_snapshot_v1")
+
+        let progress = GameProgressManager(defaults: defaults)
+        #expect(progress.wonGamesArchiveState == .partiallyUnreadable(readableRecords: 1, unreadableRecords: 1))
+        #expect(progress.wonGames.map(\.activeGameID) == [firstID])
+        #expect(progress.wonGames.first?.foundWords == first.foundWords)
+        #expect(progress.wonGames.first?.score == first.score)
+
+        progress.migrateSavedWins(campaign: campaign, journey: journey)
+        #expect(progress.wonGames.map(\.activeGameID).contains(firstID))
+        #expect(progress.wonGame(id: secondID)?.foundWords == second.foundWords)
+        #expect(progress.wonGame(id: secondID)?.score == second.score)
+        #expect(defaults.data(forKey: "won_games_archive_v1_protected_original") == damagedArchive)
+        let repairedBytes = try #require(defaults.data(forKey: "won_games_archive_v1"))
+        #expect(repairedBytes != damagedArchive)
+
+        let nextID = UUID(uuidString: "00000000-0000-0000-0000-000000000503")!
+        let nextWin = GameSnapshot(letters: Array("мак"), foundWords: ["мак", "кам"],
+                                   validWords: ["мак", "кам", "ам"], score: 55, level: 1,
+                                   victoryRegistered: true, activeGameID: nextID)
+        progress.saveProgress(nextWin)
+        let protectedOriginal = defaults.data(forKey: "won_games_archive_v1_protected_original")
+
+        let reopened = GameProgressManager(defaults: defaults)
+        #expect(reopened.wonGamesArchiveState == .readable)
+        reopened.migrateSavedWins(campaign: campaign, journey: journey)
+        #expect(reopened.wonGames.count == 3)
+        #expect(reopened.wonGame(id: firstID)?.foundWords == first.foundWords)
+        #expect(reopened.wonGame(id: firstID)?.score == first.score)
+        #expect(reopened.wonGame(id: secondID)?.foundWords == second.foundWords)
+        #expect(reopened.wonGame(id: nextID)?.score == nextWin.score)
+        #expect(defaults.data(forKey: "won_games_archive_v1_protected_original") == protectedOriginal)
+    }
+
+    @Test func unreadableWonArchiveIsProtectedAndOrdinaryDuplicatesAreDeduplicated() throws {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = Data("not a JSON archive".utf8)
+        defaults.set(original, forKey: "won_games_archive_v1")
+        let campaign = TutorialProgressManager(defaults: defaults)
+        let journey = JourneyProgressManager(defaults: defaults)
+        let win = GameSnapshot(letters: Array("дом"), foundWords: ["дом", "од"],
+                               validWords: ["дом", "од", "до"], score: 25, level: 1,
+                               victoryRegistered: true,
+                               activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000504")!)
+        defaults.set(try JSONEncoder().encode(win), forKey: "progress_snapshot_v1")
+
+        let unreadable = GameProgressManager(defaults: defaults)
+        #expect(unreadable.wonGamesArchiveState == .unreadable)
+        unreadable.migrateSavedWins(campaign: campaign, journey: journey)
+        #expect(defaults.data(forKey: "won_games_archive_v1_protected_original") == original)
+        #expect(defaults.data(forKey: "won_games_archive_v1") != original)
+        #expect(unreadable.wonGame(id: win.activeGameID!)?.score == win.score)
+
+        let cleanDefaults = UserDefaults(suiteName: "\(suite).ordinary")!
+        defer { cleanDefaults.removePersistentDomain(forName: "\(suite).ordinary") }
+        let duplicate = win
+        cleanDefaults.set(try JSONEncoder().encode([win, duplicate]), forKey: "won_games_archive_v1")
+        let ordinary = GameProgressManager(defaults: cleanDefaults)
+        #expect(ordinary.wonGamesArchiveState == .readable)
+        #expect(ordinary.wonGames.count == 1)
+        #expect(cleanDefaults.data(forKey: "won_games_archive_v1_protected_original") == nil)
+
+        let missingDefaults = UserDefaults(suiteName: "\(suite).missing")!
+        defer { missingDefaults.removePersistentDomain(forName: "\(suite).missing") }
+        #expect(GameProgressManager(defaults: missingDefaults).wonGamesArchiveState == .missing)
+        missingDefaults.set(try JSONEncoder().encode([GameSnapshot]()), forKey: "won_games_archive_v1")
+        #expect(GameProgressManager(defaults: missingDefaults).wonGamesArchiveState == .empty)
+    }
+
     @Test @MainActor func correctingOlderWinningBoardDoesNotOverwriteItsNewVictory() throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

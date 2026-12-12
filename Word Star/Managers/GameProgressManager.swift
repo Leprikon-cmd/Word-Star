@@ -532,6 +532,14 @@ struct GameSnapshot: Codable {
     }
 }
 
+enum WonGamesArchiveState: Equatable {
+    case missing
+    case empty
+    case readable
+    case partiallyUnreadable(readableRecords: Int, unreadableRecords: Int)
+    case unreadable
+}
+
 final class GameProgressManager: ObservableObject {
     static let shared = GameProgressManager()
     private let defaults: UserDefaults
@@ -542,22 +550,111 @@ final class GameProgressManager: ObservableObject {
     private let legacyTutorialArchiveKey = "tutorial_legacy_party_archive_v1"
     private let additionalTutorialArchivesKey = "tutorial_additional_party_archives_v1"
     private let wonGamesKey = "won_games_archive_v1"
+    private let wonGamesBackupKey = "won_games_archive_v1_protected_original"
     private let legacyKeys = ["progress_letters", "progress_foundWords", "progress_validWords", "progress_score", "progress_level"]
 
     @Published private(set) var wonGames: [GameSnapshot] = []
+    private(set) var wonGamesArchiveState: WonGamesArchiveState = .missing
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: wonGamesKey),
-           let decoded = try? JSONDecoder().decode([GameSnapshot].self, from: data) {
-            var ids = Set<UUID>()
-            wonGames = decoded.compactMap { snapshot in
-                guard snapshot.victoryRegistered, Self.isArchivable(snapshot),
-                      let identified = Self.identifyVictory(snapshot),
-                      let id = identified.activeGameID, ids.insert(id).inserted else { return nil }
-                return identified
-            }
+        loadWonGamesArchive()
+    }
+
+    private func loadWonGamesArchive() {
+        guard let data = defaults.data(forKey: wonGamesKey) else {
+            wonGamesArchiveState = .missing
+            return
         }
+        guard let records = Self.topLevelArrayElements(in: data) else {
+            wonGamesArchiveState = .unreadable
+            return
+        }
+        if records.isEmpty {
+            wonGamesArchiveState = .empty
+            return
+        }
+
+        var ids = Set<UUID>()
+        var unreadableCount = 0
+        var decodedCount = 0
+        wonGames = records.compactMap { bytes in
+            guard let snapshot = try? JSONDecoder().decode(GameSnapshot.self, from: bytes) else {
+                unreadableCount += 1
+                return nil
+            }
+            decodedCount += 1
+            guard snapshot.victoryRegistered, Self.isArchivable(snapshot),
+                  let identified = Self.identifyVictory(snapshot),
+                  let id = identified.activeGameID, ids.insert(id).inserted else { return nil }
+            return identified
+        }
+        if unreadableCount > 0 {
+            wonGamesArchiveState = decodedCount == 0
+                ? .unreadable
+                : .partiallyUnreadable(readableRecords: wonGames.count, unreadableRecords: unreadableCount)
+        } else {
+            wonGamesArchiveState = wonGames.isEmpty ? .empty : .readable
+        }
+    }
+
+    private static func topLevelArrayElements(in data: Data) -> [Data]? {
+        let bytes = [UInt8](data)
+        var index = 0
+        func skipWhitespace() {
+            while index < bytes.count && [UInt8(0x20), 0x09, 0x0a, 0x0d].contains(bytes[index]) { index += 1 }
+        }
+        skipWhitespace()
+        guard index < bytes.count, bytes[index] == 0x5b else { return nil }
+        index += 1
+        skipWhitespace()
+        if index < bytes.count, bytes[index] == 0x5d {
+            index += 1
+            skipWhitespace()
+            return index == bytes.count ? [] : nil
+        }
+
+        var elements: [Data] = []
+        while index < bytes.count {
+            skipWhitespace()
+            let start = index
+            var depth = 0
+            var inString = false
+            var escaped = false
+            while index < bytes.count {
+                let byte = bytes[index]
+                if inString {
+                    if escaped { escaped = false }
+                    else if byte == 0x5c { escaped = true }
+                    else if byte == 0x22 { inString = false }
+                } else if byte == 0x22 {
+                    inString = true
+                } else if byte == 0x7b || byte == 0x5b {
+                    depth += 1
+                } else if byte == 0x7d {
+                    depth -= 1
+                    if depth < 0 { return nil }
+                } else if byte == 0x5d {
+                    if depth == 0 { break }
+                    depth -= 1
+                } else if byte == 0x2c && depth == 0 {
+                    break
+                }
+                index += 1
+            }
+            guard index < bytes.count, !inString, depth == 0 else { return nil }
+            let end = index
+            guard start < end else { return nil }
+            elements.append(Data(bytes[start..<end]))
+            if bytes[index] == 0x2c {
+                index += 1
+                continue
+            }
+            index += 1
+            skipWhitespace()
+            return index == bytes.count ? elements : nil
+        }
+        return nil
     }
 
     func saveProgress(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
@@ -714,8 +811,24 @@ final class GameProgressManager: ObservableObject {
             updated.append(snapshot)
         }
         guard let data = try? JSONEncoder().encode(updated) else { return }
+        if case .partiallyUnreadable = wonGamesArchiveState {
+            guard protectOriginalArchiveBeforeReplacement() else { return }
+        } else if wonGamesArchiveState == .unreadable {
+            guard protectOriginalArchiveBeforeReplacement() else { return }
+        }
         defaults.set(data, forKey: wonGamesKey)
+        guard defaults.data(forKey: wonGamesKey) == data else { return }
         wonGames = updated
+        wonGamesArchiveState = updated.isEmpty ? .empty : .readable
+    }
+
+    private func protectOriginalArchiveBeforeReplacement() -> Bool {
+        guard let original = defaults.data(forKey: wonGamesKey) else { return false }
+        if let protected = defaults.data(forKey: wonGamesBackupKey) {
+            return protected == original
+        }
+        defaults.set(original, forKey: wonGamesBackupKey)
+        return defaults.data(forKey: wonGamesBackupKey) == original
     }
 
     private static func isArchivable(_ snapshot: GameSnapshot) -> Bool {
