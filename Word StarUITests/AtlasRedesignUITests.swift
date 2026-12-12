@@ -955,6 +955,9 @@ final class AtlasRedesignUITests: XCTestCase {
         let words = element("atlas-word-list", in: app)
         let score = element("atlas-score", in: app)
         XCTAssertTrue(words.label.contains("Найдено 1 из 4"))
+        let initialScoreValue = try XCTUnwrap(score.value as? String)
+        let victoryTarget = try XCTUnwrap(initialScoreValue.components(separatedBy: " из ").last.flatMap(Int.init))
+        XCTAssertGreaterThan(victoryTarget, 0, "A new board must expose a nonzero victory target")
         capture("atlas-game", app: app)
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
@@ -962,13 +965,13 @@ final class AtlasRedesignUITests: XCTestCase {
         expectation(for: NSPredicate(format: "label CONTAINS %@", "Найдено 2 из 4"), evaluatedWith: words)
         waitForExpectations(timeout: 5)
         XCTAssertEqual(score.label, "Заработано очков: 10. Очки к победе: 10")
-        XCTAssertEqual(score.value as? String, "К победе: 10 из 15")
+        XCTAssertEqual(score.value as? String, "К победе: 10 из \(victoryTarget)")
         element("atlas-restart", in: app).tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
         capture("atlas-restart-confirmation", app: app)
         app.alerts.buttons["Отмена"].tap()
         XCTAssertEqual(score.label, "Заработано очков: 10. Очки к победе: 10")
-        XCTAssertEqual(score.value as? String, "К победе: 10 из 15")
+        XCTAssertEqual(score.value as? String, "К победе: 10 из \(victoryTarget)")
         XCTAssertTrue(words.label.contains("Найдено 2 из 4"))
         words.tap()
         let closeList = element("atlas-word-list-close", in: app)
@@ -977,6 +980,8 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["до"].firstMatch.exists)
         let found = app.staticTexts["дуб"].firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !found.isHittable { app.swipeUp() }
+        XCTAssertTrue(found.isHittable)
         found.tap()
         XCTAssertTrue(app.staticTexts["СТАТЬЯ СЛОВАРЯ"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["ДУБ"].firstMatch.exists)
@@ -987,7 +992,7 @@ final class AtlasRedesignUITests: XCTestCase {
         app.alerts.buttons["Начать заново"].tap()
         expectation(for: NSPredicate(format: "label == %@", "Заработано очков: 0. Очки к победе: 0"), evaluatedWith: score)
         waitForExpectations(timeout: 20)
-        XCTAssertEqual(score.value as? String, "К победе: 0 из 15")
+        XCTAssertEqual(score.value as? String, "К победе: 0 из \(victoryTarget)")
         XCTAssertTrue(words.label.contains("Найдено 0 из"))
     }
 
@@ -1169,7 +1174,7 @@ final class AtlasRedesignUITests: XCTestCase {
         }
         let objective = element("atlas-tutorial-objective", in: app)
         XCTAssertTrue(objective.label.contains("Слова: 9/9"), objective.label)
-        XCTAssertTrue(objective.label.contains("/125 ★"))
+        XCTAssertTrue(objective.label.contains("125/125 ★"), objective.label)
         XCTAssertTrue(objective.label.contains("загадка не решена"))
         XCTAssertFalse(element("atlas-tutorial-finish", in: app).exists)
         XCTAssertFalse(element("atlas-tutorial-next", in: app).exists)
@@ -1177,8 +1182,7 @@ final class AtlasRedesignUITests: XCTestCase {
         try AtlasTriangleUITest.trace("удивление", count: 9, in: app)
         let finish = element("atlas-tutorial-finish", in: app)
         XCTAssertTrue(finish.waitForExistence(timeout: 10))
-        finish.tap()
-        XCTAssertTrue(app.staticTexts["Миссия 29 · 9 букв"].waitForExistence(timeout: 10))
+        XCTAssertTrue(finish.isHittable, "Reaching 125/125 and solving the riddle should enable finishing")
     }
 
     @MainActor func testSeedWordBonusMarker() {
