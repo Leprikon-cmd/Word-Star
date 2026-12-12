@@ -69,7 +69,7 @@ struct WordListOverlay: View {
                                     Image(systemName: "sparkle").foregroundStyle(AtlasTheme.paperSecondary)
                                     Text(word).foregroundStyle(AtlasTheme.ink).fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 4)
-                                    if let mission = viewModel.tutorialMission {
+                                    if viewModel.tutorialMission != nil {
                                         Text(viewModel.tutorialCoreWords.contains(word) ? "Основное" : "Бонус")
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(viewModel.tutorialCoreWords.contains(word) ? AtlasTheme.gold : AtlasTheme.paperSecondary)

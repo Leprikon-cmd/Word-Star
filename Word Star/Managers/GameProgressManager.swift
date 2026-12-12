@@ -61,9 +61,7 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
 
     func coreWords(for letters: [Character], validWords: [String]) -> Set<String>? {
         let board = letters.sorted()
-        if board == self.letters.sorted(), record.coreWords.isSubset(of: Set(validWords)) {
-            return record.coreWords
-        }
+        if board == self.letters.sorted() { return record.coreWords }
         if self == .mission33, board == Array("заморозка").sorted(), validWords.contains("заморозка") {
             return ["заморозка"]
         }

@@ -45,7 +45,10 @@ struct AtlasDebugHarness: View {
         let words: [String]
         if state == "legacy-mission33" {
             letters = Array("заморозка")
-            words = ["заморозка", "замор", "мороз", "коза", "роза", "рак", "мак", "за", "но"]
+            words = ["заморозка", "замор", "мороз", "коза", "роза", "рак", "мак", "за", "но", "замок"]
+        } else if state == "current-mission33-filtered" {
+            letters = AtlasTutorialMission.mission33.letters
+            words = ["мороз", "за", "мак"]
         } else if state == "ui-five-traces" {
             letters = Array("сосна")
             words = ["сон", "нос", "сосна", "сос", "насос"]
@@ -104,6 +107,7 @@ struct AtlasDebugHarness: View {
         let foundWords: [String]
         switch state {
         case "legacy-mission33": foundWords = ["замор", "мороз", "коза", "роза", "рак", "мак", "за", "но"]
+        case "current-mission33-filtered": foundWords = []
         case "ui-five-traces": foundWords = ["сон", "нос", "сосна"]
         case "all-words-gesture": foundWords = ["до", "од", "ом"]
         case "all-words-victory": foundWords = ["ка", "ар"]
@@ -168,6 +172,7 @@ struct AtlasDebugHarness: View {
         let fixtureScore: Int
         switch state {
         case "legacy-mission33": fixtureScore = 85
+        case "current-mission33-filtered": fixtureScore = 0
         case "all-words-gesture": fixtureScore = 15
         case "tutorial-first-goal", "all-words-victory": fixtureScore = 10
         case "guided-five-goal": fixtureScore = 15
@@ -190,22 +195,24 @@ struct AtlasDebugHarness: View {
                                   victoryRegistered: state == "score-threshold", gestureTraces: traces,
                                   pathMode: state == "tutorial-campaign-complete"
                                     || state == "tutorial-first-goal" || state == "tutorial-first-move"
-                                    || state == "legacy-mission33"
+                                    || state == "legacy-mission33" || state == "current-mission33-filtered"
                                     ? .tutorial : (state == "guided-five-goal" || state == "guided-five-full"
                                     ? .guidedFive : (state == "free-three-won" ? .freeThree : (isJourney ? .journey : nil))),
                                   chapterLetterCount: isJourney ? count : nil,
                                   seedWord: fixtureSeedWord,
                                   seedWordFound: state == "ui-five-traces",
                                   tutorialMission: state == "tutorial-campaign-complete" ? .freeFlight
-                                    : (state == "legacy-mission33" ? .mission33
+                                    : (state == "legacy-mission33" || state == "current-mission33-filtered" ? .mission33
                                     : ((state == "tutorial-first-goal" || state == "tutorial-first-move") ? .firstStars : nil)),
                                   challengeBonusGranted: state == "guided-five-full",
                                   tutorialGoalReached: state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full",
                                   tutorialIndependentWordFound: state == "tutorial-first-goal",
                                   activeGameID: state == "legacy-mission33"
                                     ? UUID(uuidString: "00000000-0000-0000-0000-000000000033")
+                                    : (state == "current-mission33-filtered"
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000034")
                                     : (state == "score-threshold"
-                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil))
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil)))
         }
 
         if state == "won-archive" {
@@ -296,7 +303,7 @@ struct AtlasDebugHarness: View {
             initialPath = [.guidedFiveGame]
         case "free-three-won":
             initialPath = [.tutorial, .resumeGame(pathMode: .freeThree)]
-        case "home", "legacy-mission33":
+        case "home", "legacy-mission33", "current-mission33-filtered":
             initialPath = []
         case "map":
             initialPath = [.journey]
