@@ -1357,7 +1357,7 @@ final class AtlasRedesignUITests: XCTestCase {
         let completedRowLabel = rows.element(boundBy: 1).label
         XCTAssertTrue(completedRowLabel.contains("Заработано: 100"))
         XCTAssertTrue(completedRowLabel.contains("Максимум поля: 125"))
-        XCTAssertTrue(completedRowLabel.contains("К победе:"))
+        XCTAssertTrue(completedRowLabel.contains("Победа"))
 
         for count in [3, 7, 9] {
             element("atlas-archive-size-\(count)", in: app).tap()
@@ -1368,7 +1368,7 @@ final class AtlasRedesignUITests: XCTestCase {
         rows.firstMatch.tap()
 
         XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 40))
-        XCTAssertEqual(element("atlas-score", in: app).value as? String, "Порог победы: 10 очков")
+        XCTAssertEqual(element("atlas-score", in: app).value as? String, "Победа")
         XCTAssertFalse(element("atlas-restart", in: app).exists)
         XCTAssertFalse(element("atlas-next-game", in: app).exists)
         XCTAssertFalse(app.staticTexts["КОТ"].exists)
@@ -1436,7 +1436,7 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 5))
         XCTAssertEqual(element("atlas-score", in: app).label,
                        "Заработано очков: 30. Очки к победе: 10")
-        XCTAssertEqual(element("atlas-score", in: app).value as? String, "Порог победы: 25 очков")
+        XCTAssertEqual(element("atlas-score", in: app).value as? String, "Победа")
 
         element("atlas-game-menu", in: app).tap()
         element("atlas-campaign-open-words", in: app).tap()
@@ -1449,8 +1449,8 @@ final class AtlasRedesignUITests: XCTestCase {
         let app = launch(["--atlas-screen", "game", "--atlas-state", "seven-goal", "--atlas-count", "7"])
         let score = element("atlas-score", in: app)
         XCTAssertTrue(score.waitForExistence(timeout: 40))
-        XCTAssertEqual(score.label, "Заработано очков: 0. Очки к победе: 0")
-        XCTAssertEqual(score.value as? String, "Порог победы: 200 очков")
+        XCTAssertEqual(score.label, "Очки: 0")
+        XCTAssertEqual(score.value as? String, "До победы: 0/7 слов · 0/200 ★")
         XCTAssertTrue(app.frame.contains(score.frame), "The score and 200-star goal must remain visible on a narrow iPhone")
     }
 

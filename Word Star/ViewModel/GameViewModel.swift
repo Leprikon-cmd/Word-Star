@@ -543,6 +543,10 @@ final class GameViewModel: ObservableObject {
         OrdinaryVictoryRules.threshold(words: validWords, letterCount: letters.count, seedWord: seedWord)
     }
 
+    var showsDistinctWordVictoryGoal: Bool {
+        pathMode == .free && OrdinaryVictoryRules.minimumDistinctWords(for: letters.count) >= 7
+    }
+
     var hasAttainableVictoryThreshold: Bool { victoryThreshold > 0 }
     private var baseFoundWordScore: Int {
         OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
@@ -557,7 +561,10 @@ final class GameViewModel: ObservableObject {
                                    validWords: validWords, seedWord: seedWord,
                                    seedWordFound: seedWordFound, pathMode: pathMode,
                                    victoryThreshold: victoryThreshold,
-                                   fullSetBonusIsAvailable: challengeBonusGranted || remainingValidWordCount > 0)
+                                   fullSetBonusIsAvailable: challengeBonusGranted || remainingValidWordCount > 0,
+                                   letters: letters,
+                                   tutorialMission: tutorialMission,
+                                   isVictory: isLevelPassed, victoryRegistered: victoryRegistered)
     }
     var isViewingArchivedGame: Bool { archivedGameID != nil }
 

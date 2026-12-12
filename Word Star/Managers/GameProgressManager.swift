@@ -12,15 +12,12 @@ struct GameScorePresentation: Equatable {
 
     var earnedLabel: String { "Заработано: \(earnedScore)" }
     var maximumLabel: String { "Максимум поля: \(maximumEarnableScore)" }
-    var victoryProgressLabel: String {
-        victoryThreshold > 0
-            ? "К победе: \(victoryProgressScore) из \(victoryThreshold)"
-            : "К победе: порог недоступен"
-    }
-
     static func make(earnedScore: Int, foundWords: [String], validWords: [String],
                      seedWord: String?, seedWordFound: Bool, pathMode: GamePathMode?,
-                     victoryThreshold: Int, fullSetBonusIsAvailable: Bool) -> GameScorePresentation {
+                     victoryThreshold: Int, fullSetBonusIsAvailable: Bool,
+                     letters: [Character] = [],
+                     tutorialMission: AtlasTutorialMission? = nil, isVictory: Bool = false,
+                     victoryRegistered: Bool = false) -> GameScorePresentation {
         let admissibleWords = Set(validWords)
         let maximumBaseScore = OrdinaryVictoryRules.baseScore(foundWords: admissibleWords,
                                                                validWords: admissibleWords)
@@ -34,8 +31,81 @@ struct GameScorePresentation: Equatable {
             earnedScore: earnedScore,
             maximumEarnableScore: maximumBaseScore + seedBonus + fullSetBonus,
             victoryProgressScore: baseProgress + progressSeedBonus,
-            victoryThreshold: victoryThreshold
+            victoryThreshold: victoryThreshold,
+            pathMode: pathMode, letters: letters,
+            tutorialMission: tutorialMission, foundWords: foundWords, validWords: validWords,
+            isVictory: isVictory, victoryRegistered: victoryRegistered
         )
+    }
+
+    private let pathMode: GamePathMode?
+    private let letters: [Character]
+    private let tutorialMission: AtlasTutorialMission?
+    private let foundWords: [String]
+    private let validWords: [String]
+    private let isVictory: Bool
+    private let victoryRegistered: Bool
+
+    var victoryProgressLabel: String {
+        GameObjectivePresentation.progressLabel(pathMode: pathMode, letters: letters,
+                                                tutorialMission: tutorialMission,
+                                                foundWords: foundWords, validWords: validWords,
+                                                earnedScore: earnedScore,
+                                                victoryProgressScore: victoryProgressScore,
+                                                victoryThreshold: victoryThreshold,
+                                                isVictory: isVictory,
+                                                victoryRegistered: victoryRegistered)
+    }
+}
+
+enum GameObjectivePresentation {
+    static func progressLabel(pathMode: GamePathMode?, letters: [Character],
+                              tutorialMission: AtlasTutorialMission?, foundWords: [String], validWords: [String],
+                              earnedScore: Int, victoryProgressScore: Int, victoryThreshold: Int,
+                              isVictory: Bool, victoryRegistered: Bool) -> String {
+        let admissible = Set(foundWords).intersection(validWords)
+        let campaignPassed = isVictory || victoryRegistered
+
+        if pathMode == .tutorial, let mission = tutorialMission {
+            if campaignPassed { return "Миссия пройдена" }
+            if mission == .firstStars {
+                let coreWords = mission.coreWords(for: letters, validWords: validWords) ?? mission.coreWords
+                let foundCore = admissible.intersection(coreWords).count
+                return "До цели: \(min(earnedScore, 10))/10 ★ · основные слова: \(foundCore)/\(max(2, coreWords.count))"
+            }
+            let wordGoal = AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
+            let starGoal = AtlasJourney.campaignStarGoal(mission.chapterLetterCount)
+            let answer = mission.riddleAnswer(validWords: validWords)
+            let riddle = answer.map(admissible.contains) == true ? "решена" : "не решена"
+            let baseStars = OrdinaryVictoryRules.baseScore(foundWords: Array(admissible), validWords: validWords)
+            return "До цели: \(min(admissible.count, wordGoal))/\(wordGoal) слов · \(min(baseStars, starGoal))/\(starGoal) ★ · загадка \(riddle)"
+        }
+
+        if pathMode == .guidedFive {
+            if campaignPassed { return "Вводная партия пройдена" }
+            let longWordFound = admissible.contains { $0.count >= AtlasFiveLetterIntroduction.requiredLongWordLength }
+            let longWordText = longWordFound ? "слово от 3 букв найдено" : "нужно одно слово от 3 букв"
+            return "До цели: \(min(earnedScore, AtlasFiveLetterIntroduction.requiredStars))/15 ★ · \(longWordText)"
+        }
+
+        let requiredWords = OrdinaryVictoryRules.minimumDistinctWords(for: letters.count)
+        if campaignPassed {
+            if requiredWords >= 7, victoryThreshold > 0 {
+                let words = min(admissible.count, requiredWords)
+                let stars = min(victoryProgressScore, victoryThreshold)
+                return "Победа · \(words)/\(requiredWords) слов · \(stars)/\(victoryThreshold) ★"
+            }
+            return "Победа"
+        }
+        if victoryThreshold == 0 {
+            return "Цель недостижима · найдено \(admissible.count) из \(validWords.count) слов"
+        }
+        if requiredWords >= 7 {
+            let words = min(admissible.count, requiredWords)
+            let stars = min(victoryProgressScore, victoryThreshold)
+            return "До победы: \(words)/\(requiredWords) слов · \(stars)/\(victoryThreshold) ★"
+        }
+        return "К победе: \(victoryProgressScore) из \(victoryThreshold)"
     }
 }
 
@@ -601,7 +671,10 @@ struct GameSnapshot: Codable {
                                    seedWordFound: seedWordFound == true || seedWord.map(foundWords.contains) == true,
                                    pathMode: pathMode, victoryThreshold: victoryThreshold,
                                    fullSetBonusIsAvailable: challengeBonusGranted == true
-                                    || !Self.wordsAreComplete(found: foundWords, valid: validWords))
+                                    || !Self.wordsAreComplete(found: foundWords, valid: validWords),
+                                   letters: letters,
+                                   tutorialMission: tutorialMission,
+                                   isVictory: isLevelPassed, victoryRegistered: victoryRegistered)
     }
 
     var victoryThreshold: Int {

@@ -521,6 +521,14 @@ struct GameScreenView: View {
                 score
             }
             .padding(.bottom, 2)
+            if viewModel.showsDistinctWordVictoryGoal {
+                Text(viewModel.scorePresentation.victoryProgressLabel)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AtlasTheme.secondary)
+                    .frame(maxWidth: 500, alignment: .leading)
+                    .accessibilityHidden(true)
+                    .accessibilityIdentifier("atlas-flight-objective")
+            }
             if (viewModel.pathMode == .free || viewModel.pathMode == .journey),
                (viewModel.letters.count == 7 || viewModel.letters.count == 9),
                !viewModel.hasAttainableVictoryThreshold {
@@ -698,9 +706,11 @@ struct GameScreenView: View {
                 Text("\(viewModel.score)").monospacedDigit()
             }
             .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title2))
-            Text(viewModel.isGuidedTutorialStage
-                ? "Заработано очков"
-                : "К победе: \(viewModel.victoryProgressScore) из \(viewModel.victoryThreshold)")
+            Text(viewModel.showsDistinctWordVictoryGoal
+                 ? (viewModel.hasAttainableVictoryThreshold
+                    ? "\(min(viewModel.victoryProgressScore, viewModel.victoryThreshold))/\(viewModel.victoryThreshold) ★"
+                    : "Цель недостижима")
+                 : viewModel.scorePresentation.victoryProgressLabel)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(AtlasTheme.secondary)
                 .lineLimit(1)
@@ -709,12 +719,12 @@ struct GameScreenView: View {
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(viewModel.isGuidedTutorialStage
+        .accessibilityLabel(viewModel.isGuidedTutorialStage || viewModel.pathMode == .tutorial
+                            || viewModel.letters.count >= 7
+                            || viewModel.scorePresentation.victoryProgressLabel == "Победа"
             ? "Очки: \(viewModel.score)"
             : "Заработано очков: \(viewModel.score). Очки к победе: \(viewModel.victoryProgressScore)")
-        .accessibilityValue(viewModel.hasAttainableVictoryThreshold
-            ? "Порог победы: \(viewModel.victoryThreshold) очков"
-            : "Порог победы недоступен для этого сохранённого набора")
+        .accessibilityValue(viewModel.scorePresentation.victoryProgressLabel)
         .accessibilityIdentifier("atlas-score")
     }
 
