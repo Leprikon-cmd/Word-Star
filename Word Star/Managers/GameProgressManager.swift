@@ -25,7 +25,7 @@ struct GameScorePresentation: Equatable {
         let maximumBaseScore = OrdinaryVictoryRules.baseScore(foundWords: admissibleWords,
                                                                validWords: admissibleWords)
         let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
-        let fullSetBonus = pathMode == .tutorial || pathMode == .guidedFive || !fullSetBonusIsAvailable
+        let fullSetBonus = pathMode == .tutorial || !fullSetBonusIsAvailable
             ? 0 : admissibleWords.count * 5
         let baseProgress = OrdinaryVictoryRules.baseScore(foundWords: foundWords,
                                                            validWords: admissibleWords)

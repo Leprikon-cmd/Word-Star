@@ -1354,7 +1354,10 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertTrue(rows.element(boundBy: 0).label.contains("АРБУЗ"))
         XCTAssertTrue(rows.element(boundBy: 1).label.contains("КАРТА"))
         XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.label.contains("СОСНА") })
-        XCTAssertTrue(rows.element(boundBy: 1).label.contains("100 из 125 очков"))
+        let completedRowLabel = rows.element(boundBy: 1).label
+        XCTAssertTrue(completedRowLabel.contains("Заработано: 100"))
+        XCTAssertTrue(completedRowLabel.contains("Максимум поля: 125"))
+        XCTAssertTrue(completedRowLabel.contains("К победе:"))
 
         for count in [3, 7, 9] {
             element("atlas-archive-size-\(count)", in: app).tap()
@@ -1431,7 +1434,8 @@ final class AtlasRedesignUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["КАРТА"].exists)
         element("atlas-play-remaining", in: app).tap()
         XCTAssertTrue(element("atlas-letter-field", in: app).waitForExistence(timeout: 5))
-        XCTAssertEqual(element("atlas-score", in: app).label, "Очки к победе: 30")
+        XCTAssertEqual(element("atlas-score", in: app).label,
+                       "Заработано очков: 30. Очки к победе: 10")
         XCTAssertEqual(element("atlas-score", in: app).value as? String, "Порог победы: 25 очков")
 
         element("atlas-game-menu", in: app).tap()
@@ -1445,7 +1449,7 @@ final class AtlasRedesignUITests: XCTestCase {
         let app = launch(["--atlas-screen", "game", "--atlas-state", "seven-goal", "--atlas-count", "7"])
         let score = element("atlas-score", in: app)
         XCTAssertTrue(score.waitForExistence(timeout: 40))
-        XCTAssertEqual(score.label, "Очки к победе: 0")
+        XCTAssertEqual(score.label, "Заработано очков: 0. Очки к победе: 0")
         XCTAssertEqual(score.value as? String, "Порог победы: 200 очков")
         XCTAssertTrue(app.frame.contains(score.frame), "The score and 200-star goal must remain visible on a narrow iPhone")
     }
