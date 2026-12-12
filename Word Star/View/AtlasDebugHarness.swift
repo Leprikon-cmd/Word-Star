@@ -97,6 +97,9 @@ struct AtlasDebugHarness: View {
             words = state == "tutorial-first-move"
                 ? ["со", "сон", "нос", "он"]
                 : AtlasTutorialMission.firstStars.coreWords.union(["он"]).sorted()
+        } else if state == "both-resumes" {
+            letters = Array("кот")
+            words = ["кот", "ток", "ок", "то"]
         } else if state == "guided-five-goal" || state == "guided-five-full" {
             letters = AtlasFiveLetterIntroduction.letters
             words = AtlasFiveLetterIntroduction.authoredWords.sorted()
@@ -207,12 +210,14 @@ struct AtlasDebugHarness: View {
                                   challengeBonusGranted: state == "guided-five-full",
                                   tutorialGoalReached: state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full",
                                   tutorialIndependentWordFound: state == "tutorial-first-goal",
-                                  activeGameID: state == "legacy-mission33"
+                                  activeGameID: arguments.contains("--atlas-both-resumes")
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000017")
+                                    : (state == "legacy-mission33"
                                     ? UUID(uuidString: "00000000-0000-0000-0000-000000000033")
                                     : (state == "current-mission33-filtered"
                                     ? UUID(uuidString: "00000000-0000-0000-0000-000000000034")
                                     : (state == "score-threshold"
-                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil)))
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil))))
         }
 
         if state == "won-archive" {
@@ -260,6 +265,14 @@ struct AtlasDebugHarness: View {
         if state == "tutorial-first-goal" || state == "tutorial-first-move"
             || state == "guided-five-goal" || state == "guided-five-full" {
             tutorial.beginTraining()
+        }
+        if arguments.contains("--atlas-both-resumes") {
+            AtlasTutorialMission.allCases.prefix(5).forEach { tutorial.complete($0) }
+            tutorial.beginTraining()
+            let mission = AtlasTutorialMission.allCases[5]
+            progress.saveProgress(letters: mission.letters, foundWords: [], validWords: mission.coreWords.sorted(),
+                                  score: 0, level: 1, pathMode: .tutorial, tutorialMission: mission,
+                                  activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000016"))
         }
 
         if arguments.contains("--atlas-seed-found-word") {

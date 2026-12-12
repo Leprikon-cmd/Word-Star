@@ -48,6 +48,9 @@ final class GameViewModel: ObservableObject {
     private var victoryRegistered = false
     private var allWordsAchievementEarned = false
     private var activeGameID = UUID()
+#if DEBUG
+    var activeGameIdentifier: UUID { activeGameID }
+#endif
     private var archivedGameID: UUID?
     private(set) var challengeBonusGranted = false
     private var requestID: UUID?

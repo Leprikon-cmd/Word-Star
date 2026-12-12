@@ -459,6 +459,9 @@ struct GameScreenView: View {
                 .font(.custom("CormorantGaramond-Regular", size: 24, relativeTo: .title2))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+#if DEBUG
+                .accessibilityIdentifier("atlas-active-game-\(viewModel.activeGameIdentifier.uuidString)")
+#endif
             Spacer(minLength: 4)
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--atlas-e2e-word-driver") {

@@ -569,6 +569,67 @@ final class AtlasRedesignUITests: XCTestCase {
         capture("atlas-home-without-save-same-grid", app: emptyHome)
     }
 
+    @MainActor func testCampaignAndFreeFlightResumeIndependentlyInEitherOrder() {
+        let campaignID = "atlas-active-game-00000000-0000-0000-0000-000000000016"
+        let flightID = "atlas-active-game-00000000-0000-0000-0000-000000000017"
+
+        func launchBoth() -> XCUIApplication {
+            launch(["--atlas-screen", "home", "--atlas-state", "both-resumes",
+                    "--atlas-both-resumes", "--atlas-campaign-mission", "6"])
+        }
+        func openCampaign(_ app: XCUIApplication) {
+            let resume = element("atlas-continue-campaign", in: app)
+            XCTAssertTrue(resume.waitForExistence(timeout: 10))
+            resume.tap()
+            XCTAssertTrue(element(campaignID, in: app).waitForExistence(timeout: 8))
+            XCTAssertTrue(element("atlas-word-list", in: app).label.contains("Найдено 0 из"))
+        }
+        func openFlight(_ app: XCUIApplication) {
+            let resume = element("atlas-continue-flight", in: app)
+            XCTAssertTrue(resume.waitForExistence(timeout: 10))
+            resume.tap()
+            XCTAssertTrue(element(flightID, in: app).waitForExistence(timeout: 8))
+            XCTAssertEqual(element("atlas-letter-0", in: app).label.lowercased(), "к")
+            XCTAssertTrue(element("atlas-word-list", in: app).label.contains("Найдено 0 из 4"))
+            XCTAssertFalse(app.alerts["Заменить сохранённую партию?"].exists)
+        }
+        func returnHomeFromCampaign(_ app: XCUIApplication) {
+            element("atlas-back", in: app).tap()
+            let missionBack = element("atlas-tutorial-back", in: app)
+            XCTAssertTrue(missionBack.waitForExistence(timeout: 5))
+            missionBack.tap()
+            let mapBack = element("atlas-journey-back", in: app)
+            XCTAssertTrue(mapBack.waitForExistence(timeout: 5))
+            mapBack.tap()
+            XCTAssertTrue(element("atlas-continue-campaign", in: app).waitForExistence(timeout: 5))
+        }
+
+        let campaignFirst = launchBoth()
+        XCTAssertTrue(element("atlas-continue-campaign", in: campaignFirst).waitForExistence(timeout: 10))
+        XCTAssertTrue(element("atlas-continue-flight", in: campaignFirst).exists)
+        openCampaign(campaignFirst)
+        returnHomeFromCampaign(campaignFirst)
+        openFlight(campaignFirst)
+        element("atlas-back", in: campaignFirst).tap()
+        openCampaign(campaignFirst)
+
+        let flightFirst = launchBoth()
+        XCTAssertTrue(element("atlas-continue-flight", in: flightFirst).waitForExistence(timeout: 10))
+        openFlight(flightFirst)
+        element("atlas-back", in: flightFirst).tap()
+        openCampaign(flightFirst)
+        returnHomeFromCampaign(flightFirst)
+        flightFirst.buttons["atlas-journey"].tap()
+        let firstChapter = element("atlas-tutorial-chapter-1", in: flightFirst)
+        XCTAssertTrue(firstChapter.waitForExistence(timeout: 8))
+        firstChapter.tap()
+        XCTAssertTrue(element("atlas-constellation-flight-resume-3", in: flightFirst).waitForExistence(timeout: 8))
+        element("atlas-constellation-flight-resume-3", in: flightFirst).tap()
+        XCTAssertTrue(element(flightID, in: flightFirst).waitForExistence(timeout: 8))
+        XCTAssertEqual(element("atlas-letter-0", in: flightFirst).label.lowercased(), "к")
+        XCTAssertFalse(flightFirst.alerts["Заменить сохранённую партию?"].exists)
+    }
+
     @MainActor func testHomeAndHelpStayReachableWithLargeText() {
         let app = launch(["--atlas-screen", "home", "--atlas-no-save", "--atlas-large-text"])
         XCTAssertTrue(element("atlas-journey", in: app).waitForExistence(timeout: 40))
