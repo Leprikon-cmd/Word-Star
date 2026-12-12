@@ -76,6 +76,45 @@ struct Word_StarTests {
         #expect(newGame.seedWord.map(GameWordEligibility.isPlayable) == true)
     }
 
+    @Test func dictionaryGamePoolRequiresSignedSourceForTheF4Entries() throws {
+        let authors = SettingsManager.supportedAuthors
+        let sourcesByWord: [String: Set<String>] = [
+            "вы": ["А. П. Евгеньева", "В. И. Даль"],
+            "на": ["А. П. Евгеньева"],
+            "па": ["А. П. Евгеньева", "В. И. Даль"],
+            "расшить": ["А. П. Евгеньева", "В. И. Даль"],
+            "сера": ["А. П. Евгеньева", "В. И. Даль"],
+            "тис": ["А. П. Евгеньева", "В. И. Даль"],
+            "трактат": ["А. П. Евгеньева", "В. И. Даль"],
+            "дневный": ["В. И. Даль"]
+        ]
+        let dictionaryURL = readOnlyDictionarySourceURL()
+
+        for mask in 1..<(1 << authors.count) {
+            let enabled = Set(authors.enumerated().compactMap { index, author in
+                mask & (1 << index) == 0 ? nil : author
+            })
+            let (defaults, suite) = makeDefaults()
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(Array(enabled), forKey: "enabledAuthors")
+            let settings = SettingsManager(defaults: defaults)
+            let dictionary = DictionaryManager(settings: settings, dictionaryURL: dictionaryURL)
+            let gameWords = dictionary.getWords()
+
+            for (word, signedSources) in sourcesByWord {
+                let expectedSources = enabled.intersection(signedSources)
+                #expect(gameWords.contains(word) == !expectedSources.isEmpty)
+                let definition = dictionary.getDefinition(for: word, enabledAuthors: enabled)
+                if expectedSources.isEmpty {
+                    #expect(definition == "Нет определения")
+                } else {
+                    #expect(expectedSources.allSatisfy { definition.contains("/\($0)/") })
+                    #expect((enabled.subtracting(signedSources)).allSatisfy { !definition.contains("/\($0)/") })
+                }
+            }
+        }
+    }
+
     @Test @MainActor func legacyMission33SaveCanContinueWithoutLosingItsScoreOrHistory() throws {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

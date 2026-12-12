@@ -18,6 +18,20 @@ struct DictionaryItem: Codable {
 // 📘 Менеджер словаря — Singleton + ObservableObject
 class DictionaryManager: ObservableObject {
     static let shared = DictionaryManager() // 🔂 глобальный доступ
+
+    // WS-016 F4 verified these metadata/source mismatches in the local corpus.
+    // Keep only these reviewed pairs out of new game pools; a global signature
+    // intersection would change many unrelated entries that have not been audited.
+    private static let missingSignedArticles: [String: Set<String>] = [
+        "вы": ["С. И. Ожегов"],
+        "на": ["С. И. Ожегов", "В. И. Даль"],
+        "па": ["С. И. Ожегов"],
+        "расшить": ["С. И. Ожегов"],
+        "сера": ["С. И. Ожегов"],
+        "тис": ["С. И. Ожегов"],
+        "трактат": ["С. И. Ожегов"],
+        "дневный": ["А. П. Евгеньева"]
+    ]
     
     private let settings: SettingsManager
     private let dictionaryURL: URL?
@@ -62,7 +76,9 @@ class DictionaryManager: ObservableObject {
 
     private func isIncluded(_ item: DictionaryItem, authors: Set<String>) -> Bool {
         let itemAuthors = item.author.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        return !itemAuthors.contains("нет") && itemAuthors.contains(where: authors.contains)
+        let missingArticles = Self.missingSignedArticles[item.word.lowercased()] ?? []
+        return !itemAuthors.contains("нет")
+            && itemAuthors.contains { authors.contains($0) && !missingArticles.contains($0) }
     }
     
     // 🔒 Проверка, разрешено ли показывать определение слова (по автору)
