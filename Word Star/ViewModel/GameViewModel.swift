@@ -144,7 +144,7 @@ final class GameViewModel: ObservableObject {
                 isLevelPassed = false
                 victoryRegistered = false
             }
-            gameLogic.loadState(letters: letters, validWords: saved.validWords, foundWords: Set(saved.foundWords))
+            gameLogic.loadState(letters: letters, validWords: saved.validWords)
 
             if pathMode != .tutorial && hasFoundAllValidWords && !showWinDialog {
                 // Surface old completed saves without changing their score or awarding a retroactive bonus.
@@ -654,10 +654,6 @@ final class GameViewModel: ObservableObject {
                                  independentWordFound: tutorialIndependentWordFound)
     }
 
-    var tutorialGoalDescription: String? {
-        tutorialMission?.goalDescription(validWords: validWords)
-    }
-
     private var campaignBaseFoundScore: Int {
         OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
     }
@@ -672,7 +668,6 @@ final class GameViewModel: ObservableObject {
         }
     }
 
-    func updateWords() { validWords = Self.sortedWords(gameLogic.getValidWords()) }
     func addLetter(_ letter: Character) { selectedLetters.append(letter) }
     func clearSelection() { selectedLetters.removeAll(); result = ""; lastAddedChar = nil }
     func getFoundWordCount() -> Int { foundWords.count }

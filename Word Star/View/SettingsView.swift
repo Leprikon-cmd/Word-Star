@@ -67,7 +67,7 @@ private struct AtlasDictionarySettingsView: View {
                     get: { settings.enabledAuthors.contains(author) },
                     set: { settings.setAuthor(author, enabled: $0) }
                 )) {
-                    Text(authorLabel(author))
+                    Text(author)
                         .font(.body)
                         .foregroundStyle(AtlasTheme.ink)
                 }
@@ -105,9 +105,5 @@ private struct AtlasDictionarySettingsView: View {
             .font(.custom("CormorantGaramond-Regular", size: 28, relativeTo: .title2))
             .foregroundStyle(AtlasTheme.ink)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private func authorLabel(_ author: String) -> String {
-        author
     }
 }

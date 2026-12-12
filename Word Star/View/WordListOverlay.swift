@@ -11,12 +11,9 @@ struct WordListOverlay: View {
     var onClose: () -> Void
     @State private var selectedWord: String?
 
-    private var sortedWords: [String] {
-        viewModel.validWords.sorted { $0.count == $1.count ? $0 < $1 : $0.count > $1.count }
-    }
-
     private var sections: [WordSection] {
-        let grouped = Dictionary(grouping: sortedWords, by: \.count)
+        // GameViewModel sorts validWords whenever it loads or generates a set.
+        let grouped = Dictionary(grouping: viewModel.validWords, by: \.count)
         return grouped.keys.sorted(by: >).map { WordSection(length: $0, words: grouped[$0] ?? []) }
     }
 
