@@ -154,8 +154,15 @@ final class GameViewModel: ObservableObject {
             if !isViewingArchivedGame && saved.isLegacy && !saved.victoryRegistered {
                 // Preserve the established migration result for old snapshots
                 // that lack enough metadata to calculate a safe new threshold.
-                let completed = hasAttainableVictoryThreshold
-                    ? meetsCompletionCondition() : score >= Self.ordinaryVictoryScore
+                let completed: Bool
+                if pathMode == .tutorial {
+                    // A legacy campaign save must satisfy its authored mission,
+                    // not the unrelated free-play score threshold.
+                    completed = tutorialGoalReached
+                } else {
+                    completed = hasAttainableVictoryThreshold
+                        ? meetsCompletionCondition() : score >= Self.ordinaryVictoryScore
+                }
                 isLevelPassed = completed
                 victoryRegistered = completed
                 saveProgress()
@@ -365,6 +372,22 @@ final class GameViewModel: ObservableObject {
         guard pathMode == .tutorial, let tutorialMission else { return false }
         return victoryRegistered && (isViewingArchivedGame
             || tutorialProgressManager.completedMissions.contains(tutorialMission.rawValue))
+    }
+
+    /// Explains why an uncredited restored campaign cannot still be completed
+    /// using the exact word bank stored with that party.
+    var tutorialRecoveryMessage: String? {
+        guard !isViewingArchivedGame, pathMode == .tutorial,
+              let tutorialMission,
+              !isSurrendered, !victoryRegistered, !hasRecordedTutorialVictory,
+              !tutorialGoalReached else { return nil }
+
+        let issues = tutorialMission.reachabilityIssues(matchingWords: Set(validWords))
+        if !issues.isEmpty { return issues.joined(separator: " ") }
+        if remainingValidWordCount == 0 {
+            return "Все слова из сохранённого набора уже найдены, но цель миссии не выполнена."
+        }
+        return nil
     }
 
     var canDrawAnotherBoard: Bool {

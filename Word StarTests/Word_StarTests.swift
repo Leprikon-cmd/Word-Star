@@ -164,6 +164,12 @@ struct Word_StarTests {
         #expect(saved.activeGameID == id)
         #expect(AtlasTutorialMission.mission33.goalDescription(validWords: oldValid)
             .contains("Способ надолго сохранить продукты"))
+        let unfinishedLegacy33 = GameSnapshot(letters: Array("заморозка"),
+                                              foundWords: ["замор", "мороз", "коза"],
+                                              validWords: oldValid, score: 85, level: 2,
+                                              pathMode: .tutorial, tutorialMission: .mission33)
+        #expect(unfinishedLegacy33.canResumeTutorial(.mission33))
+        #expect(AtlasTutorialMission.mission33.reachabilityIssues(matchingWords: Set(oldValid)).isEmpty)
         let archived = GameSnapshot(letters: Array("заморозка"), foundWords: oldFound,
                                     validWords: oldValid, score: 147, level: 2, isSurrendered: true,
                                     pathMode: .tutorial, tutorialMission: .mission33)
@@ -284,9 +290,13 @@ struct Word_StarTests {
         let progress = GameProgressManager(defaults: defaults)
         let savedID = UUID()
         let oldWords = ["вор", "ров", "ор"]
-        progress.saveProgress(letters: Array("ров"), foundWords: ["ор"], validWords: oldWords,
-                              score: 17, level: 1, pathMode: .tutorial,
-                              tutorialMission: .ditch, activeGameID: savedID)
+        progress.saveProgress(GameSnapshot(letters: Array("ров"), foundWords: ["ров"], validWords: oldWords,
+                                           score: 5, level: 1, isLegacy: true, pathMode: .tutorial,
+                                           tutorialMission: .ditch, activeGameID: savedID))
+        let activeFreeID = UUID()
+        progress.saveProgress(GameSnapshot(letters: Array("кот"), foundWords: ["то"],
+                                           validWords: ["кот", "то", "ок"], score: 5, level: 2,
+                                           activeGameID: activeFreeID))
         let model = GameViewModel(dictionaryManager: dictionary,
                                   generator: LetterSetGenerator(dictionary: dictionary),
                                   gameLogic: GameLogic(), progressManager: progress,
@@ -294,6 +304,18 @@ struct Word_StarTests {
                                   journeyProgressManager: JourneyProgressManager(defaults: defaults),
                                   tutorialProgressManager: TutorialProgressManager(defaults: defaults),
                                   tutorialMission: .ditch)
+
+        #expect(model.tutorialRecoveryMessage?.contains("15 из 20") == true)
+        #expect(!model.isLevelPassed)
+        #expect(progress.loadProgress(pathMode: .tutorial)?.victoryRegistered == false)
+
+        // Cancelling a replacement leaves the same party active and saved.
+        model.resetGame()
+        model.cancelPreparation()
+        let savedAfterCancel = try #require(progress.loadProgress(pathMode: .tutorial))
+        #expect(savedAfterCancel.activeGameID == savedID)
+        #expect(savedAfterCancel.foundWords == ["ров"])
+        #expect(savedAfterCancel.score == 5)
 
         model.resetGame()
         for _ in 0..<100 where model.isPreparing {
@@ -303,12 +325,79 @@ struct Word_StarTests {
         #expect(model.preparationFailed)
         #expect(model.preparationFailureMessage?.contains("15 из 20") == true)
         #expect(model.letters == Array("ров"))
-        #expect(model.foundWords == ["ор"])
+        #expect(model.foundWords == ["ров"])
         let saved = try #require(progress.loadProgress(pathMode: .tutorial))
         #expect(saved.activeGameID == savedID)
         #expect(saved.letters == Array("ров"))
-        #expect(saved.foundWords == ["ор"])
-        #expect(saved.score == 17)
+        #expect(saved.foundWords == ["ров"])
+        #expect(saved.score == 5)
+
+        // A second failed attempt also leaves the original intact.
+        model.retryPreparation()
+        for _ in 0..<100 where model.isPreparing {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(model.preparationFailed)
+        let savedAfterRetry = try #require(progress.loadProgress(pathMode: .tutorial))
+        #expect(savedAfterRetry.activeGameID == savedID)
+        #expect(savedAfterRetry.foundWords == ["ров"])
+        #expect(savedAfterRetry.score == 5)
+
+        // A successful replacement uses current author settings, then replaces
+        // the old snapshot while leaving the other active mode untouched.
+        settings.enabledAuthors = Set(SettingsManager.supportedAuthors)
+        model.retryPreparation()
+        for _ in 0..<150 where model.isPreparing {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(!model.preparationFailed)
+        #expect(model.tutorialRecoveryMessage == nil)
+        let replacement = try #require(progress.loadProgress(pathMode: .tutorial))
+        #expect(replacement.activeGameID != savedID)
+        #expect(replacement.foundWords.isEmpty)
+        #expect(replacement.score == 0)
+        #expect(progress.loadProgress()?.activeGameID == activeFreeID)
+    }
+
+    @Test @MainActor func sixLegacyCampaignSnapshotsAreCheckedAgainstTheirStoredWordBanks() {
+        let cases: [(Int, [String])] = [
+            (4, ["вор", "ор", "ров"]),
+            (4, ["во", "вор", "ров"]),
+            (6, ["перец", "цеп", "цеце"]),
+            (7, ["озеро", "ор"]),
+            (7, ["ер", "зеро", "озеро", "ре"]),
+            (8, ["веер", "ветер", "те", "тетерев"])
+        ]
+
+        for (missionNumber, oldWords) in cases {
+            let (defaults, suite) = makeDefaults()
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let settings = SettingsManager(defaults: defaults)
+            settings.enabledAuthors = Set(SettingsManager.supportedAuthors)
+            let dictionary = DictionaryManager(settings: settings, dictionaryURL: readOnlyDictionarySourceURL())
+            let progress = GameProgressManager(defaults: defaults)
+            let mission = AtlasTutorialMission(rawValue: missionNumber)!
+            let score = OrdinaryVictoryRules.baseScore(foundWords: oldWords, validWords: oldWords)
+            let snapshot = GameSnapshot(letters: mission.letters, foundWords: oldWords,
+                                       validWords: oldWords, score: score, level: 1,
+                                       isLegacy: true, pathMode: .tutorial,
+                                       tutorialMission: mission, activeGameID: UUID())
+            progress.saveProgress(snapshot)
+            let model = GameViewModel(dictionaryManager: dictionary,
+                                      generator: LetterSetGenerator(dictionary: dictionary),
+                                      gameLogic: GameLogic(), progressManager: progress,
+                                      statsManager: StatsManager(defaults: defaults),
+                                      journeyProgressManager: JourneyProgressManager(defaults: defaults),
+                                      tutorialProgressManager: TutorialProgressManager(defaults: defaults),
+                                      tutorialMission: mission)
+
+            #expect(snapshot.canResumeTutorial(mission), "Exhausted mission \(missionNumber) should remain openable")
+            #expect(model.tutorialRecoveryMessage != nil,
+                    "Mission \(missionNumber), stored words \(oldWords)")
+            #expect(!model.isLevelPassed)
+            #expect(progress.loadProgress(pathMode: .tutorial)?.victoryRegistered == false)
+            #expect(progress.loadProgress(pathMode: .tutorial)?.score == score)
+        }
     }
 
     @Test func filteredDictionaryStillSupportsSevenAndNineLetterFreeFlightTargets() {

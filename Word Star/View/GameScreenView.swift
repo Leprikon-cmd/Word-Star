@@ -329,7 +329,11 @@ struct GameScreenView: View {
         .alert("Начать заново?", isPresented: $confirmRestart) {
             Button("Начать заново", role: .destructive) { clearTransientEffectsToken += 1; viewModel.resetGame() }
             Button("Отмена", role: .cancel) {}
-        } message: { Text("Слова и очки текущей партии будут сброшены.") }
+        } message: {
+            Text(viewModel.tutorialRecoveryMessage == nil
+                 ? "Слова и очки текущей партии будут сброшены."
+                 : "Сначала подберём поле по выбранным словарям. Сохранённая партия останется, если подбор отменить или он не удастся.")
+        }
         .alert("Раскрыть все слова?", isPresented: $confirmSurrender) {
             Button("Сдаться и открыть все слова", role: .destructive) {
                 viewModel.surrender()
@@ -594,6 +598,29 @@ struct GameScreenView: View {
                 .foregroundStyle(AtlasTheme.secondary)
                 .frame(maxWidth: 500, alignment: .leading)
                 .accessibilityIdentifier("atlas-guided-five-objective")
+            }
+            if let recoveryMessage = viewModel.tutorialRecoveryMessage {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Сохранённая миссия не может быть зачтена.")
+                        .font(.caption.weight(.semibold))
+                    Text(recoveryMessage)
+                        .font(.caption)
+                    if viewModel.hasFoundAllValidWords {
+                        Text("Полный набор этой партии собран. Это не означает, что миссия пройдена.")
+                            .font(.caption.weight(.medium))
+                            .accessibilityIdentifier("atlas-campaign-full-set-not-victory")
+                    }
+                    Button("Настройки словарей", action: onOpenSettings)
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("atlas-campaign-recovery-settings")
+                    Button("Подобрать заново по настройкам") { requestRestart() }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("atlas-campaign-recovery-retry")
+                }
+                .frame(maxWidth: 500, alignment: .leading)
+                .foregroundStyle(AtlasTheme.secondary)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("atlas-campaign-recovery")
             }
             if viewModel.isGuidedTutorialStage && !viewModel.isViewingArchivedGame {
                 if viewModel.tutorialGoalReached && !viewModel.showWinDialog && !viewModel.isLevelPassed

@@ -152,7 +152,10 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
 
     func reachabilityIssues(matchingWords matching: Set<String>) -> [String] {
         var issues: [String] = []
-        let missingCore = coreWords.subtracting(matching)
+        let requiredCore = self == .mission33
+            && matching.contains("заморозка") && !matching.contains("морозилка")
+            ? Set(["заморозка"]) : coreWords
+        let missingCore = requiredCore.subtracting(matching)
         if !missingCore.isEmpty {
             issues.append("Не хватает основных слов миссии.")
         }
@@ -168,7 +171,7 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
             return issues
         }
 
-        if let answer = riddleAnswer, !matching.contains(answer) {
+        if let answer = riddleAnswer(validWords: Array(matching)), !matching.contains(answer) {
             issues.append("В выбранных источниках нет подходящего ответа на загадку.")
         }
         let wordGoal = AtlasJourney.campaignWordGoal(chapterLetterCount)
@@ -505,7 +508,11 @@ struct GameSnapshot: Codable {
 
     func canResumeTutorial(_ mission: AtlasTutorialMission) -> Bool {
         // Old campaign flags can describe a goal that the current mission no longer uses.
-        hasPlayableWords && matchesTutorialBoard(mission)
+        guard matchesTutorialBoard(mission) else { return false }
+        if hasPlayableWords { return true }
+        // An exhausted, uncredited save still needs to open so the player can
+        // see why it cannot be completed and choose a replacement.
+        return !isSurrendered && !isLevelPassed && !victoryRegistered && !letters.isEmpty
     }
 
     func recordingVictory(id: UUID, showWinDialog: Bool) -> GameSnapshot {
