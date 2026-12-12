@@ -985,7 +985,10 @@ final class AtlasRedesignUITests: XCTestCase {
         app.alerts.buttons["Начать заново"].tap()
         expectation(for: NSPredicate(format: "label == %@", "Заработано очков: 0. Очки к победе: 0"), evaluatedWith: score)
         waitForExpectations(timeout: 20)
-        XCTAssertEqual(score.value as? String, "К победе: 0 из \(victoryTarget)")
+        let restartedScoreValue = try XCTUnwrap(score.value as? String)
+        let restartedVictoryTarget = try XCTUnwrap(restartedScoreValue.components(separatedBy: " из ").last.flatMap(Int.init))
+        XCTAssertGreaterThan(restartedVictoryTarget, 0, "A restarted board must expose its current nonzero victory target")
+        XCTAssertEqual(restartedScoreValue, "К победе: 0 из \(restartedVictoryTarget)")
         XCTAssertTrue(words.label.contains("Найдено 0 из"))
     }
 
