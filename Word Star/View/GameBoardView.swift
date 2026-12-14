@@ -209,7 +209,7 @@ struct AtlasLetterField: View {
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: -geometry.gestureOutset))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("atlas-letter-field")
             .highPriorityGesture(DragGesture(minimumDistance: 0)

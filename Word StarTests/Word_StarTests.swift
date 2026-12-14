@@ -215,6 +215,37 @@ struct Word_StarTests {
         }
     }
 
+    @Test func nineLetterCircleExpandsWithoutChangingTargetsOrSevenLetterGeometry() {
+        for side in [CGFloat(240), CGFloat(281)] {
+            let nine = AtlasBoardGeometry(size: CGSize(width: side, height: side), count: 9)
+            let seven = AtlasBoardGeometry(size: CGSize(width: side, height: side), count: 7)
+            let baselineRadius = side / 2 - 29.5 - 2
+            let expandedRadius = baselineRadius + 6
+            #expect(nine.targetDiameter == 59)
+            #expect(nine.hitRadius == 29.5)
+            #expect(nine.gestureOutset == 6)
+            #expect(seven.targetDiameter == 59)
+            #expect(seven.hitRadius == 29.5)
+            #expect(seven.gestureOutset == 0)
+
+            let maximumChord: (AtlasBoardGeometry) -> CGFloat = { geometry in
+                geometry.points.indices.flatMap { first in
+                    geometry.points.indices.dropFirst(first + 1).map { second in
+                        hypot(geometry.points[first].x - geometry.points[second].x,
+                              geometry.points[first].y - geometry.points[second].y)
+                    }
+                }.max() ?? 0
+            }
+            #expect(abs(maximumChord(nine) - 2 * expandedRadius * CGFloat(cos(Double.pi / 18))) < 0.001)
+            #expect(abs(maximumChord(seven) - 2 * baselineRadius * CGFloat(cos(Double.pi / 14))) < 0.001)
+
+            let inside = CGPoint(x: nine.points[0].x, y: nine.points[0].y - 29.4)
+            let outside = CGPoint(x: nine.points[0].x, y: nine.points[0].y - 29.6)
+            #expect(nine.nearest(to: inside) == 0)
+            #expect(nine.nearest(to: outside) == nil)
+        }
+    }
+
     @Test func fixtureGeneratorMeetsEachChapterGoal() {
         let alphabet = Array("абвгдежзи")
         for count in AtlasJourney.chapterCounts {
