@@ -30,6 +30,9 @@ struct AtlasDebugHarness: View {
             // Reproduce a phase flag that disagrees with the saved mission credits.
             defaults.set(legacyCount == 35 ? "lessons" : "complete", forKey: "tutorial_flow_phase_v1")
         }
+        if arguments.contains("--atlas-legacy-mission4") {
+            defaults.set(Array(1...3), forKey: "tutorial_constellation_missions_v3_v1")
+        }
         if arguments.contains("--atlas-legacy-free-save") {
             defaults.set(Array(1...5), forKey: "tutorial_completed_missions_v1")
             progress.saveProgress(letters: Array("кот"), foundWords: ["то"], validWords: ["кот", "то", "ок"],
@@ -43,7 +46,16 @@ struct AtlasDebugHarness: View {
         let isJourney = arguments.contains("--atlas-journey") || journeyFixtureStates.contains(state)
         let letters: [Character]
         let words: [String]
-        if state == "ui-five-traces" {
+        if state == "legacy-unreachable-mission4" {
+            letters = AtlasTutorialMission.ditch.letters
+            words = ["вор", "ров", "ор"]
+        } else if state == "legacy-mission33" {
+            letters = Array("заморозка")
+            words = ["заморозка", "замор", "мороз", "коза", "роза", "рак", "мак", "за", "но", "замок"]
+        } else if state == "current-mission33-filtered" {
+            letters = AtlasTutorialMission.mission33.letters
+            words = ["мороз", "за", "мак"]
+        } else if state == "ui-five-traces" {
             letters = Array("сосна")
             words = ["сон", "нос", "сосна", "сос", "насос"]
         } else if state == "all-words-gesture" {
@@ -91,6 +103,9 @@ struct AtlasDebugHarness: View {
             words = state == "tutorial-first-move"
                 ? ["со", "сон", "нос", "он"]
                 : AtlasTutorialMission.firstStars.coreWords.union(["он"]).sorted()
+        } else if state == "both-resumes" {
+            letters = Array("кот")
+            words = ["кот", "ток", "ок", "то"]
         } else if state == "guided-five-goal" || state == "guided-five-full" {
             letters = AtlasFiveLetterIntroduction.letters
             words = AtlasFiveLetterIntroduction.authoredWords.sorted()
@@ -100,6 +115,10 @@ struct AtlasDebugHarness: View {
         }
         let foundWords: [String]
         switch state {
+        case "legacy-unreachable-mission4":
+            foundWords = arguments.contains("--atlas-last-legacy-word-found") ? ["ров", "вор", "ор"] : ["ров"]
+        case "legacy-mission33": foundWords = ["замор", "мороз", "коза", "роза", "рак", "мак", "за", "но"]
+        case "current-mission33-filtered": foundWords = []
         case "ui-five-traces": foundWords = ["сон", "нос", "сосна"]
         case "all-words-gesture": foundWords = ["до", "од", "ом"]
         case "all-words-victory": foundWords = ["ка", "ар"]
@@ -161,14 +180,31 @@ struct AtlasDebugHarness: View {
         } else {
             fixtureSeedWord = nil
         }
+        let fixtureScore: Int
+        switch state {
+        case "legacy-unreachable-mission4": fixtureScore = arguments.contains("--atlas-last-legacy-word-found") ? 15 : 5
+        case "legacy-mission33": fixtureScore = 85
+        case "current-mission33-filtered": fixtureScore = 0
+        case "all-words-gesture": fixtureScore = 15
+        case "tutorial-first-goal", "all-words-victory": fixtureScore = 10
+        case "guided-five-goal": fixtureScore = 15
+        case "guided-five-full": fixtureScore = 95
+        case "score-threshold", "unattainable-seven": fixtureScore = GameViewModel.ordinaryVictoryScore
+        case "progress": fixtureScore = 5
+        case "ui-five-traces": fixtureScore = 40
+        default: fixtureScore = 0
+        }
         if !arguments.contains("--atlas-no-save") {
+            let fixtureMission: AtlasTutorialMission?
+            switch state {
+            case "tutorial-campaign-complete": fixtureMission = .freeFlight
+            case "legacy-mission33", "current-mission33-filtered": fixtureMission = .mission33
+            case "legacy-unreachable-mission4": fixtureMission = .ditch
+            case "tutorial-first-goal", "tutorial-first-move": fixtureMission = .firstStars
+            default: fixtureMission = nil
+            }
             progress.saveProgress(letters: letters, foundWords: foundWords, validWords: words,
-                                  score: state == "all-words-gesture" ? 15
-                                    : (state == "tutorial-first-goal" || state == "all-words-victory" ? 10
-                                    : (state == "guided-five-goal" ? 15
-                                    : (state == "guided-five-full" ? 95
-                                    : ((state == "score-threshold" || state == "unattainable-seven") ? GameViewModel.ordinaryVictoryScore
-                                    : (state == "progress" ? 5 : (state == "ui-five-traces" ? 40 : 0)))))), level: 1,
+                                  score: fixtureScore, level: 1,
                                   postWinMode: state == "challenge" ? .challenge : .normal,
                                   isSurrendered: state == "surrendered" || state == "journey-surrendered",
                                   isLevelPassed: state == "modes" || state == "journey-full" || state == "journey-partial" || state == "score-threshold",
@@ -179,18 +215,32 @@ struct AtlasDebugHarness: View {
                                   victoryRegistered: state == "score-threshold", gestureTraces: traces,
                                   pathMode: state == "tutorial-campaign-complete"
                                     || state == "tutorial-first-goal" || state == "tutorial-first-move"
+                                    || state == "legacy-mission33" || state == "current-mission33-filtered"
+                                    || state == "legacy-unreachable-mission4"
                                     ? .tutorial : (state == "guided-five-goal" || state == "guided-five-full"
                                     ? .guidedFive : (state == "free-three-won" ? .freeThree : (isJourney ? .journey : nil))),
                                   chapterLetterCount: isJourney ? count : nil,
                                   seedWord: fixtureSeedWord,
                                   seedWordFound: state == "ui-five-traces",
-                                  tutorialMission: state == "tutorial-campaign-complete" ? .freeFlight
-                                    : ((state == "tutorial-first-goal" || state == "tutorial-first-move") ? .firstStars : nil),
+                                  tutorialMission: fixtureMission,
                                   challengeBonusGranted: state == "guided-five-full",
                                   tutorialGoalReached: state == "tutorial-first-goal" || state == "guided-five-goal" || state == "guided-five-full",
                                   tutorialIndependentWordFound: state == "tutorial-first-goal",
-                                  activeGameID: state == "score-threshold"
-                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil)
+                                  activeGameID: arguments.contains("--atlas-both-resumes")
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000017")
+                                    : (state == "legacy-mission33"
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000033")
+                                    : (state == "current-mission33-filtered"
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000034")
+                                    : (state == "score-threshold"
+                                    ? UUID(uuidString: "00000000-0000-0000-0000-000000000075") : nil))))
+            if state == "legacy-unreachable-mission4" {
+                progress.saveProgress(GameSnapshot(letters: letters, foundWords: foundWords,
+                                                   validWords: words, score: fixtureScore, level: 1,
+                                                   isLegacy: true, pathMode: .tutorial,
+                                                   tutorialMission: .ditch,
+                                                   activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000004")))
+            }
         }
 
         if state == "won-archive" {
@@ -239,6 +289,14 @@ struct AtlasDebugHarness: View {
             || state == "guided-five-goal" || state == "guided-five-full" {
             tutorial.beginTraining()
         }
+        if arguments.contains("--atlas-both-resumes") {
+            AtlasTutorialMission.allCases.prefix(5).forEach { tutorial.complete($0) }
+            tutorial.beginTraining()
+            let mission = AtlasTutorialMission.allCases[5]
+            progress.saveProgress(letters: mission.letters, foundWords: [], validWords: mission.coreWords.sorted(),
+                                  score: 0, level: 1, pathMode: .tutorial, tutorialMission: mission,
+                                  activeGameID: UUID(uuidString: "00000000-0000-0000-0000-000000000016"))
+        }
 
         if arguments.contains("--atlas-seed-found-word") {
             stats.registerFound(word: "дуб")
@@ -281,7 +339,7 @@ struct AtlasDebugHarness: View {
             initialPath = [.guidedFiveGame]
         case "free-three-won":
             initialPath = [.tutorial, .resumeGame(pathMode: .freeThree)]
-        case "home":
+        case "home", "legacy-mission33", "current-mission33-filtered":
             initialPath = []
         case "map":
             initialPath = [.journey]

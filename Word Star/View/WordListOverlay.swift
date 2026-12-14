@@ -11,12 +11,9 @@ struct WordListOverlay: View {
     var onClose: () -> Void
     @State private var selectedWord: String?
 
-    private var sortedWords: [String] {
-        viewModel.validWords.sorted { $0.count == $1.count ? $0 < $1 : $0.count > $1.count }
-    }
-
     private var sections: [WordSection] {
-        let grouped = Dictionary(grouping: sortedWords, by: \.count)
+        // GameViewModel sorts validWords whenever it loads or generates a set.
+        let grouped = Dictionary(grouping: viewModel.validWords, by: \.count)
         return grouped.keys.sorted(by: >).map { WordSection(length: $0, words: grouped[$0] ?? []) }
     }
 
@@ -69,10 +66,10 @@ struct WordListOverlay: View {
                                     Image(systemName: "sparkle").foregroundStyle(AtlasTheme.paperSecondary)
                                     Text(word).foregroundStyle(AtlasTheme.ink).fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 4)
-                                    if let mission = viewModel.tutorialMission {
-                                        Text(mission.coreWords.contains(word) ? "Основное" : "Бонус")
+                                    if viewModel.tutorialMission != nil {
+                                        Text(viewModel.tutorialCoreWords.contains(word) ? "Основное" : "Бонус")
                                             .font(.caption.weight(.medium))
-                                            .foregroundStyle(mission.coreWords.contains(word) ? AtlasTheme.gold : AtlasTheme.paperSecondary)
+                                            .foregroundStyle(viewModel.tutorialCoreWords.contains(word) ? AtlasTheme.gold : AtlasTheme.paperSecondary)
                                     }
                                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(AtlasTheme.ink.opacity(0.45))
                                 }

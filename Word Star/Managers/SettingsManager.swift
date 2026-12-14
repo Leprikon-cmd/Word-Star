@@ -10,7 +10,7 @@ import SwiftUI
 final class SettingsManager: ObservableObject {
     static let shared = SettingsManager() // 🧷 Синглтон
 
-    static let supportedAuthors = ["С. И. Ожегов", "А. П. Евгеньева", "В. И. Даль", "нет"]
+    static let supportedAuthors = ["С. И. Ожегов", "А. П. Евгеньева", "В. И. Даль"]
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {

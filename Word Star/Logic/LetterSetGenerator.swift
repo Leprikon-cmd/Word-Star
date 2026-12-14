@@ -13,6 +13,19 @@ struct LetterSet: Sendable {
     let seedWord: String?
 }
 
+/// Words kept in the signed dictionary may contain punctuation, but game boards
+/// are built only from uninterrupted letter sequences.
+enum GameWordEligibility {
+    private static let excludedDashScalars: Set<Unicode.Scalar> = Set([
+        "-", "\u{00AD}", "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}",
+        "\u{2014}", "\u{2015}", "\u{2212}", "\u{FE63}", "\u{FF0D}"
+    ].compactMap(Unicode.Scalar.init))
+
+    static func isPlayable(_ word: String) -> Bool {
+        !word.unicodeScalars.contains(where: excludedDashScalars.contains)
+    }
+}
+
 enum OrdinaryVictoryRules {
     static let target = 30
     static let sevenLetterTarget = 200
@@ -100,7 +113,7 @@ final class LetterSetGenerator {
         guard letterCount >= 2, maxCandidates > 0, !Task.isCancelled else { return nil }
 
         let prepared = allWords.compactMap { word -> Candidate? in
-            guard !Task.isCancelled, word.count >= 2 else { return nil }
+            guard !Task.isCancelled, word.count >= 2, GameWordEligibility.isPlayable(word) else { return nil }
             return Candidate(word: word, symbols: Set(word), length: word.count)
         }
         guard !Task.isCancelled else { return nil }

@@ -2,6 +2,123 @@ import Foundation
 import Combine
 import CryptoKit
 
+/// Keeps the earned total, the field's full-set maximum, and victory progress
+/// visibly separate without changing any stored score or scoring rule.
+struct GameScorePresentation: Equatable {
+    let earnedScore: Int
+    let maximumEarnableScore: Int
+    let victoryProgressScore: Int
+    let victoryThreshold: Int
+
+    var earnedLabel: String { "Заработано: \(earnedScore)" }
+    var maximumLabel: String { "Максимум поля: \(maximumEarnableScore)" }
+    static func make(earnedScore: Int, foundWords: [String], validWords: [String],
+                     seedWord: String?, seedWordFound: Bool, pathMode: GamePathMode?,
+                     victoryThreshold: Int, fullSetBonusIsAvailable: Bool,
+                     letterCount: Int = 0,
+                     tutorialMission: AtlasTutorialMission? = nil, isVictory: Bool = false,
+                     victoryRegistered: Bool = false) -> GameScorePresentation {
+        let admissibleWords = Set(validWords)
+        let maximumBaseScore = OrdinaryVictoryRules.baseScore(foundWords: admissibleWords,
+                                                               validWords: admissibleWords)
+        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
+        let fullSetBonus = pathMode == .tutorial || !fullSetBonusIsAvailable
+            ? 0 : admissibleWords.count * 5
+        let baseProgress = OrdinaryVictoryRules.baseScore(foundWords: foundWords,
+                                                           validWords: admissibleWords)
+        let progressSeedBonus = seedWordFound && seedWord.map(admissibleWords.contains) == true ? 10 : 0
+        let foundValidWords = Set(foundWords).intersection(admissibleWords)
+        let missionRiddleAnswer: String?
+        if let tutorialMission, tutorialMission == .mission33,
+           !admissibleWords.contains("морозилка"), admissibleWords.contains("заморозка") {
+            missionRiddleAnswer = "заморозка"
+        } else {
+            missionRiddleAnswer = tutorialMission?.riddleAnswer
+        }
+        return GameScorePresentation(
+            earnedScore: earnedScore,
+            maximumEarnableScore: maximumBaseScore + seedBonus + fullSetBonus,
+            victoryProgressScore: baseProgress + progressSeedBonus,
+            victoryThreshold: victoryThreshold,
+            pathMode: pathMode, letterCount: letterCount,
+            tutorialMission: tutorialMission, foundValidWords: foundValidWords,
+            validWordCount: admissibleWords.count, missionRiddleAnswer: missionRiddleAnswer,
+            isVictory: isVictory, victoryRegistered: victoryRegistered
+        )
+    }
+
+    private let pathMode: GamePathMode?
+    private let letterCount: Int
+    private let tutorialMission: AtlasTutorialMission?
+    private let foundValidWords: Set<String>
+    private let validWordCount: Int
+    private let missionRiddleAnswer: String?
+    private let isVictory: Bool
+    private let victoryRegistered: Bool
+
+    var victoryProgressLabel: String {
+        GameObjectivePresentation.progressLabel(pathMode: pathMode, letterCount: letterCount,
+                                                tutorialMission: tutorialMission,
+                                                foundValidWords: foundValidWords,
+                                                validWordCount: validWordCount,
+                                                missionRiddleAnswer: missionRiddleAnswer,
+                                                earnedScore: earnedScore,
+                                                victoryProgressScore: victoryProgressScore,
+                                                victoryThreshold: victoryThreshold,
+                                                isVictory: isVictory,
+                                                victoryRegistered: victoryRegistered)
+    }
+}
+
+enum GameObjectivePresentation {
+    static func progressLabel(pathMode: GamePathMode?, letterCount: Int,
+                              tutorialMission: AtlasTutorialMission?, foundValidWords: Set<String>,
+                              validWordCount: Int, missionRiddleAnswer: String?,
+                              earnedScore: Int, victoryProgressScore: Int, victoryThreshold: Int,
+                              isVictory: Bool, victoryRegistered: Bool) -> String {
+        let campaignPassed = isVictory || victoryRegistered
+
+        if pathMode == .tutorial, let mission = tutorialMission {
+            if campaignPassed { return "Миссия пройдена" }
+            if mission == .firstStars {
+                let coreWords = mission.coreWords
+                let foundCore = foundValidWords.intersection(coreWords).count
+                return "До цели: \(min(earnedScore, 10))/10 ★ · основные слова: \(foundCore)/\(max(2, coreWords.count))"
+            }
+            let wordGoal = AtlasJourney.campaignWordGoal(mission.chapterLetterCount)
+            let starGoal = AtlasJourney.campaignStarGoal(mission.chapterLetterCount)
+            let riddle = missionRiddleAnswer.map(foundValidWords.contains) == true ? "решена" : "не решена"
+            return "До цели: \(min(foundValidWords.count, wordGoal))/\(wordGoal) слов · \(min(victoryProgressScore, starGoal))/\(starGoal) ★ · загадка \(riddle)"
+        }
+
+        if pathMode == .guidedFive {
+            if campaignPassed { return "Вводная партия пройдена" }
+            let longWordFound = foundValidWords.contains { $0.count >= AtlasFiveLetterIntroduction.requiredLongWordLength }
+            let longWordText = longWordFound ? "слово от 3 букв найдено" : "нужно одно слово от 3 букв"
+            return "До цели: \(min(earnedScore, AtlasFiveLetterIntroduction.requiredStars))/15 ★ · \(longWordText)"
+        }
+
+        let requiredWords = OrdinaryVictoryRules.minimumDistinctWords(for: letterCount)
+        if campaignPassed {
+            if requiredWords >= 7, victoryThreshold > 0 {
+                let words = min(foundValidWords.count, requiredWords)
+                let stars = min(victoryProgressScore, victoryThreshold)
+                return "Победа · \(words)/\(requiredWords) слов · \(stars)/\(victoryThreshold) ★"
+            }
+            return "Победа"
+        }
+        if victoryThreshold == 0 {
+            return "Цель недостижима · найдено \(foundValidWords.count) из \(validWordCount) слов"
+        }
+        if requiredWords >= 7 {
+            let words = min(foundValidWords.count, requiredWords)
+            let stars = min(victoryProgressScore, victoryThreshold)
+            return "До победы: \(words)/\(requiredWords) слов · \(stars)/\(victoryThreshold) ★"
+        }
+        return "К победе: \(victoryProgressScore) из \(victoryThreshold)"
+    }
+}
+
 enum GamePathMode: String, Codable, Sendable {
     case free
     case journey
@@ -59,6 +176,15 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
     var displayTitle: String { record.title }
     var chapterIndex: Int { record.chapterIndex }
 
+    func coreWords(for letters: [Character], validWords: [String]) -> Set<String>? {
+        let board = letters.sorted()
+        if board == self.letters.sorted() { return record.coreWords }
+        if self == .mission33, board == Array("заморозка").sorted(), validWords.contains("заморозка") {
+            return ["заморозка"]
+        }
+        return nil
+    }
+
     var letters: [Character] {
         switch self {
         default: record.letters
@@ -67,9 +193,26 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
 
     var riddleAnswer: String? { record.riddleAnswer }
 
+    func riddleAnswer(validWords: [String]) -> String? {
+        // Keep an in-progress pre-release mission 33 playable after its board
+        // is restored. New boards use the signed replacement answer.
+        if self == .mission33, !validWords.contains("морозилка"), validWords.contains("заморозка") {
+            return "заморозка"
+        }
+        return riddleAnswer
+    }
+
     var goalDescription: String {
         if self == .firstStars { return "Найдите основные слова и наберите 10 звёзд." }
         return "Загадка: \(record.clue) \(AtlasJourney.campaignGoalDescription(chapterLetterCount))"
+    }
+
+    func goalDescription(validWords: [String]) -> String {
+        guard self == .mission33, riddleAnswer(validWords: validWords) == "заморозка" else {
+            return goalDescription
+        }
+        return "Загадка: Способ надолго сохранить продукты с помощью очень низкой температуры. "
+            + AtlasJourney.campaignGoalDescription(chapterLetterCount)
     }
 
     func meetsGoal(foundWords: [String], validWords: [String], score: Int, independentWordFound: Bool) -> Bool {
@@ -77,22 +220,91 @@ enum AtlasTutorialMission: Int, Codable, CaseIterable, Sendable {
         if self == .firstStars {
             return score >= 10 && independentWordFound && coreWords.isSubset(of: found)
         }
-        guard let riddleAnswer, found.contains(riddleAnswer) else { return false }
+        guard let answer = riddleAnswer(validWords: validWords), found.contains(answer) else { return false }
         return found.count >= AtlasJourney.campaignWordGoal(chapterLetterCount)
             && OrdinaryVictoryRules.baseScore(foundWords: foundWords, validWords: validWords)
                 >= AtlasJourney.campaignStarGoal(chapterLetterCount)
     }
 
+    func reachabilityIssues(from words: Set<String>) -> [String] {
+        reachabilityIssues(matchingWords: Self.matchingWords(for: self, from: words))
+    }
+
+    func reachabilityIssues(matchingWords matching: Set<String>) -> [String] {
+        var issues: [String] = []
+        let requiredCore = self == .mission33
+            && matching.contains("заморозка") && !matching.contains("морозилка")
+            ? Set(["заморозка"]) : coreWords
+        let missingCore = requiredCore.subtracting(matching)
+        if !missingCore.isEmpty {
+            issues.append("Не хватает основных слов миссии.")
+        }
+
+        let maximumStars = OrdinaryVictoryRules.baseScore(foundWords: matching, validWords: matching)
+        if self == .firstStars {
+            if !matching.contains(where: { $0 != "сон" }) {
+                issues.append("После обязательного первого слова не остаётся независимого ответа.")
+            }
+            if maximumStars < 10 {
+                issues.append("За все доступные слова можно набрать максимум \(maximumStars) из 10 ★.")
+            }
+            return issues
+        }
+
+        if let answer = riddleAnswer(validWords: Array(matching)), !matching.contains(answer) {
+            issues.append("В выбранных источниках нет подходящего ответа на загадку.")
+        }
+        let wordGoal = AtlasJourney.campaignWordGoal(chapterLetterCount)
+        if matching.count < wordGoal {
+            issues.append("Доступно только \(matching.count) из \(wordGoal) нужных слов.")
+        }
+        let starGoal = AtlasJourney.campaignStarGoal(chapterLetterCount)
+        if maximumStars < starGoal {
+            issues.append("За все доступные слова можно набрать максимум \(maximumStars) из \(starGoal) ★.")
+        }
+        return issues
+    }
+
+    /// Checks the authored win condition for a restored snapshot. Older
+    /// campaign missions only require the riddle, word count, and star goal;
+    /// their additional core words remain helpful milestones, not prerequisites.
+    func restoredSnapshotRecoveryIssues(matchingWords matching: Set<String>) -> [String] {
+        guard self != .firstStars else { return reachabilityIssues(matchingWords: matching) }
+
+        var issues: [String] = []
+        if let answer = riddleAnswer(validWords: Array(matching)), !matching.contains(answer) {
+            issues.append("В сохранённом наборе нет ответа на загадку.")
+        }
+        let wordGoal = AtlasJourney.campaignWordGoal(chapterLetterCount)
+        if matching.count < wordGoal {
+            issues.append("В сохранённом наборе только \(matching.count) из \(wordGoal) нужных слов.")
+        }
+        let maximumStars = OrdinaryVictoryRules.baseScore(foundWords: matching, validWords: matching)
+        let starGoal = AtlasJourney.campaignStarGoal(chapterLetterCount)
+        if maximumStars < starGoal {
+            issues.append("За все слова снимка можно набрать максимум \(maximumStars) из \(starGoal) ★.")
+        }
+        return issues
+    }
+
     static func makeSet(for mission: AtlasTutorialMission, from words: Set<String>) -> LetterSet? {
         // The board constrains the alphabet, not tile multiplicity: a player may
         // leave a tile and return to it, matching the free-play generator's rule.
-        let symbols = Set(mission.letters)
-        let matching = Set(words.filter { word in
-            word.count >= 2 && Set(word).isSubset(of: symbols)
-        })
-        guard mission.coreWords.isSubset(of: matching) else { return nil }
+        let matching = matchingWords(for: mission, from: words)
+        return makeSet(for: mission, matchingWords: matching)
+    }
+
+    static func makeSet(for mission: AtlasTutorialMission, matchingWords matching: Set<String>) -> LetterSet? {
+        guard mission.reachabilityIssues(matchingWords: matching).isEmpty else { return nil }
         var random = SystemRandomNumberGenerator()
         return LetterSet(letters: mission.shuffledBoard(using: &random), words: matching, seedWord: nil)
+    }
+
+    static func matchingWords(for mission: AtlasTutorialMission, from words: Set<String>) -> Set<String> {
+        let symbols = Set(mission.letters)
+        return Set(words.filter { word in
+            word.count >= 2 && GameWordEligibility.isPlayable(word) && Set(word).isSubset(of: symbols)
+        })
     }
 
     func shuffledBoard<R: RandomNumberGenerator>(using random: inout R) -> [Character] {
@@ -182,7 +394,7 @@ enum AtlasConstellationMissionBank {
         row(30, "черепашка", ["черепашка"], "Небольшое пресмыкающееся, защищённое панцирем.", "Загадка 30", 4),
         row(31, "небоскрёб", ["небоскрёб"], "Очень высокое здание с множеством этажей.", "Загадка 31", 4),
         row(32, "фармацевт", ["фармацевт"], "Специалист, который готовит и отпускает лекарства в аптеке.", "Загадка 32", 4),
-        row(33, "заморозка", ["заморозка"], "Способ надолго сохранить продукты с помощью очень низкой температуры.", "Загадка 33", 4),
+        row(33, "морозилка", ["морозилка"], "Отделение холодильника, где лёд не тает.", "Загадка 33", 4),
         row(34, "перепёлка", ["перепёлка"], "Небольшая птица, которую разводят ради яиц.", "Загадка 34", 4),
         row(35, "окружение", ["окружение"], "Люди и обстоятельства, которые находятся рядом с человеком.", "Загадка 35", 4)
     ]
@@ -218,10 +430,11 @@ enum AtlasFiveLetterIntroduction {
     static func makeSet(from words: Set<String>) -> LetterSet {
         let symbols = Set(letters)
         let matchingWords = Set(words.filter { word in
-            word.count >= 2 && Set(word).isSubset(of: symbols)
+            word.count >= 2 && GameWordEligibility.isPlayable(word) && Set(word).isSubset(of: symbols)
         })
+        let eligibleAuthoredWords = authoredWords.filter(GameWordEligibility.isPlayable)
         return LetterSet(letters: letters,
-                         words: matchingWords.union(authoredWords),
+                         words: matchingWords.union(eligibleAuthoredWords),
                          seedWord: "хобот")
     }
 }
@@ -293,7 +506,8 @@ struct GameSnapshot: Codable {
     var letters: [Character] { letterStrings.compactMap(\.first) }
 
     func matchesTutorialBoard(_ mission: AtlasTutorialMission) -> Bool {
-        tutorialMission == mission && letters.sorted() == mission.letters.sorted()
+        guard tutorialMission == mission else { return false }
+        return mission.coreWords(for: letters, validWords: validWords) != nil
     }
 
     let foundWords: [String]
@@ -396,7 +610,11 @@ struct GameSnapshot: Codable {
 
     func canResumeTutorial(_ mission: AtlasTutorialMission) -> Bool {
         // Old campaign flags can describe a goal that the current mission no longer uses.
-        hasPlayableWords && matchesTutorialBoard(mission)
+        guard matchesTutorialBoard(mission) else { return false }
+        if hasPlayableWords { return true }
+        // An exhausted, uncredited save still needs to open so the player can
+        // see why it cannot be completed and choose a replacement.
+        return !isSurrendered && !isLevelPassed && !victoryRegistered && !letters.isEmpty
     }
 
     func recordingVictory(id: UUID, showWinDialog: Bool) -> GameSnapshot {
@@ -423,7 +641,7 @@ struct GameSnapshot: Codable {
         if let seedWord, seedWordFound == true || foundWords.contains(seedWord) { return seedWord }
         // Campaign boards record the riddle in the mission, not as a seed.
         guard let mission = tutorialMission, matchesTutorialBoard(mission) else { return nil }
-        let answer = mission == .firstStars ? "сон" : mission.riddleAnswer
+        let answer = mission == .firstStars ? "сон" : mission.riddleAnswer(validWords: validWords)
         return answer.flatMap { foundWords.contains($0) ? $0 : nil }
     }
 
@@ -442,24 +660,44 @@ struct GameSnapshot: Codable {
         guard isSurrendered else { return nil }
         let admissible = Set(validWords.map(normalizeWord))
         if let seedWord, admissible.contains(normalizeWord(seedWord)) { return seedWord }
-        guard let tutorialMission,
-              tutorialMission.letters.sorted() == letters.sorted() else { return nil }
-        let answer = tutorialMission == .firstStars ? "сон" : tutorialMission.riddleAnswer
+        guard let tutorialMission else { return nil }
+        let matchesBoard = tutorialMission.letters.sorted() == letters.sorted()
+            || (tutorialMission == .mission33
+                && letters.sorted() == Array("заморозка").sorted()
+                && validWords.contains("заморозка"))
+        guard matchesBoard else { return nil }
+        let answer = tutorialMission == .firstStars ? "сон" : tutorialMission.riddleAnswer(validWords: validWords)
         guard let answer, admissible.contains(normalizeWord(answer)) else { return nil }
         return answer
     }
 
     var boardMaximumStars: Int {
-        let admissibleWords = Set(validWords)
-        let wordStars = admissibleWords.reduce(0) { $0 + GameViewModel.stars(forLength: $1.count) }
-        let seedBonus = seedWord.map { admissibleWords.contains($0) ? 10 : 0 } ?? 0
-        let fullSetBonus = pathMode == .tutorial || pathMode == .guidedFive ? 0 : admissibleWords.count * 5
-        return wordStars + seedBonus + fullSetBonus
+        scorePresentation.maximumEarnableScore
+    }
+
+    var scorePresentation: GameScorePresentation {
+        GameScorePresentation.make(earnedScore: score, foundWords: foundWords,
+                                   validWords: validWords, seedWord: seedWord,
+                                   seedWordFound: seedWordFound == true || seedWord.map(foundWords.contains) == true,
+                                   pathMode: pathMode, victoryThreshold: victoryThreshold,
+                                   fullSetBonusIsAvailable: challengeBonusGranted == true
+                                    || !Self.wordsAreComplete(found: foundWords, valid: validWords),
+                                   letterCount: letters.count,
+                                   tutorialMission: tutorialMission,
+                                   isVictory: isLevelPassed, victoryRegistered: victoryRegistered)
     }
 
     var victoryThreshold: Int {
         OrdinaryVictoryRules.threshold(words: validWords, letterCount: letters.count, seedWord: seedWord)
     }
+}
+
+enum WonGamesArchiveState: Equatable {
+    case missing
+    case empty
+    case readable
+    case partiallyUnreadable(readableRecords: Int, unreadableRecords: Int)
+    case unreadable
 }
 
 final class GameProgressManager: ObservableObject {
@@ -472,22 +710,111 @@ final class GameProgressManager: ObservableObject {
     private let legacyTutorialArchiveKey = "tutorial_legacy_party_archive_v1"
     private let additionalTutorialArchivesKey = "tutorial_additional_party_archives_v1"
     private let wonGamesKey = "won_games_archive_v1"
+    private let wonGamesBackupKey = "won_games_archive_v1_protected_original"
     private let legacyKeys = ["progress_letters", "progress_foundWords", "progress_validWords", "progress_score", "progress_level"]
 
     @Published private(set) var wonGames: [GameSnapshot] = []
+    private(set) var wonGamesArchiveState: WonGamesArchiveState = .missing
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: wonGamesKey),
-           let decoded = try? JSONDecoder().decode([GameSnapshot].self, from: data) {
-            var ids = Set<UUID>()
-            wonGames = decoded.compactMap { snapshot in
-                guard snapshot.victoryRegistered, Self.isArchivable(snapshot),
-                      let identified = Self.identifyVictory(snapshot),
-                      let id = identified.activeGameID, ids.insert(id).inserted else { return nil }
-                return identified
-            }
+        loadWonGamesArchive()
+    }
+
+    private func loadWonGamesArchive() {
+        guard let data = defaults.data(forKey: wonGamesKey) else {
+            wonGamesArchiveState = .missing
+            return
         }
+        guard let records = Self.topLevelArrayElements(in: data) else {
+            wonGamesArchiveState = .unreadable
+            return
+        }
+        if records.isEmpty {
+            wonGamesArchiveState = .empty
+            return
+        }
+
+        var ids = Set<UUID>()
+        var unreadableCount = 0
+        var decodedCount = 0
+        wonGames = records.compactMap { bytes in
+            guard let snapshot = try? JSONDecoder().decode(GameSnapshot.self, from: bytes) else {
+                unreadableCount += 1
+                return nil
+            }
+            decodedCount += 1
+            guard snapshot.victoryRegistered, Self.isArchivable(snapshot),
+                  let identified = Self.identifyVictory(snapshot),
+                  let id = identified.activeGameID, ids.insert(id).inserted else { return nil }
+            return identified
+        }
+        if unreadableCount > 0 {
+            wonGamesArchiveState = decodedCount == 0
+                ? .unreadable
+                : .partiallyUnreadable(readableRecords: wonGames.count, unreadableRecords: unreadableCount)
+        } else {
+            wonGamesArchiveState = wonGames.isEmpty ? .empty : .readable
+        }
+    }
+
+    private static func topLevelArrayElements(in data: Data) -> [Data]? {
+        let bytes = [UInt8](data)
+        var index = 0
+        func skipWhitespace() {
+            while index < bytes.count && [UInt8(0x20), 0x09, 0x0a, 0x0d].contains(bytes[index]) { index += 1 }
+        }
+        skipWhitespace()
+        guard index < bytes.count, bytes[index] == 0x5b else { return nil }
+        index += 1
+        skipWhitespace()
+        if index < bytes.count, bytes[index] == 0x5d {
+            index += 1
+            skipWhitespace()
+            return index == bytes.count ? [] : nil
+        }
+
+        var elements: [Data] = []
+        while index < bytes.count {
+            skipWhitespace()
+            let start = index
+            var depth = 0
+            var inString = false
+            var escaped = false
+            while index < bytes.count {
+                let byte = bytes[index]
+                if inString {
+                    if escaped { escaped = false }
+                    else if byte == 0x5c { escaped = true }
+                    else if byte == 0x22 { inString = false }
+                } else if byte == 0x22 {
+                    inString = true
+                } else if byte == 0x7b || byte == 0x5b {
+                    depth += 1
+                } else if byte == 0x7d {
+                    depth -= 1
+                    if depth < 0 { return nil }
+                } else if byte == 0x5d {
+                    if depth == 0 { break }
+                    depth -= 1
+                } else if byte == 0x2c && depth == 0 {
+                    break
+                }
+                index += 1
+            }
+            guard index < bytes.count, !inString, depth == 0 else { return nil }
+            let end = index
+            guard start < end else { return nil }
+            elements.append(Data(bytes[start..<end]))
+            if bytes[index] == 0x2c {
+                index += 1
+                continue
+            }
+            index += 1
+            skipWhitespace()
+            return index == bytes.count ? elements : nil
+        }
+        return nil
     }
 
     func saveProgress(letters: [Character], foundWords: [String], validWords: [String], score: Int, level: Int,
@@ -644,8 +971,24 @@ final class GameProgressManager: ObservableObject {
             updated.append(snapshot)
         }
         guard let data = try? JSONEncoder().encode(updated) else { return }
+        if case .partiallyUnreadable = wonGamesArchiveState {
+            guard protectOriginalArchiveBeforeReplacement() else { return }
+        } else if wonGamesArchiveState == .unreadable {
+            guard protectOriginalArchiveBeforeReplacement() else { return }
+        }
         defaults.set(data, forKey: wonGamesKey)
+        guard defaults.data(forKey: wonGamesKey) == data else { return }
         wonGames = updated
+        wonGamesArchiveState = updated.isEmpty ? .empty : .readable
+    }
+
+    private func protectOriginalArchiveBeforeReplacement() -> Bool {
+        guard let original = defaults.data(forKey: wonGamesKey) else { return false }
+        if let protected = defaults.data(forKey: wonGamesBackupKey) {
+            return protected == original
+        }
+        defaults.set(original, forKey: wonGamesBackupKey)
+        return defaults.data(forKey: wonGamesBackupKey) == original
     }
 
     private static func isArchivable(_ snapshot: GameSnapshot) -> Bool {

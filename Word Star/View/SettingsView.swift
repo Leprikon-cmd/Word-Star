@@ -57,7 +57,7 @@ private struct AtlasDictionarySettingsView: View {
 
     private var dictionarySection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Выберите хотя бы одного автора. Набор слов применяется при создании нового уровня, а авторы также фильтруют определения. Уже начатый уровень не меняется.")
+            Text("Выберите хотя бы одного автора. Источники применяются при создании новой партии и фильтруют показываемые толкования. Уже начатая партия не меняется.")
                 .font(.body)
                 .foregroundStyle(AtlasTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -67,7 +67,7 @@ private struct AtlasDictionarySettingsView: View {
                     get: { settings.enabledAuthors.contains(author) },
                     set: { settings.setAuthor(author, enabled: $0) }
                 )) {
-                    Text(authorLabel(author))
+                    Text(author)
                         .font(.body)
                         .foregroundStyle(AtlasTheme.ink)
                 }
@@ -105,9 +105,5 @@ private struct AtlasDictionarySettingsView: View {
             .font(.custom("CormorantGaramond-Regular", size: 28, relativeTo: .title2))
             .foregroundStyle(AtlasTheme.ink)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private func authorLabel(_ author: String) -> String {
-        author == "нет" ? "GitHub-словарь без определений" : author
     }
 }

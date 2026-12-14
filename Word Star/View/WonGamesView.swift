@@ -67,7 +67,7 @@ struct WonGamesView: View {
     private func row(_ game: GameSnapshot, id: UUID) -> some View {
         let length = game.letters.count
         let title = game.archiveDisplaySourceWord?.uppercased()
-        let score = "\(game.score) из \(game.boardMaximumStars)"
+        let score = game.scorePresentation
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
             : AnyLayout(HStackLayout(spacing: 8))
         return Button { onOpen(id) } label: {
@@ -92,8 +92,13 @@ struct WonGamesView: View {
                             .accessibilityIdentifier(game.isSurrendered ? "atlas-archive-revealed" : "atlas-archive-all-words")
                     }
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    Text(score).font(.subheadline.monospacedDigit())
-                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(score.earnedLabel).font(.subheadline.monospacedDigit())
+                        Text(score.victoryProgressLabel)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(AtlasTheme.secondary)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption)
@@ -105,7 +110,7 @@ struct WonGamesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("atlas-won-game-\(id.uuidString)")
-        .accessibilityLabel("\(AtlasJourney.letterCountLabel(length)), \(title.map { "\($0), " } ?? "")\(game.isSurrendered ? "Ответы раскрыты, " : (game.hasFoundAllWordsAchievement ? "Все слова найдены, " : ""))\(score) очков")
+        .accessibilityLabel("\(AtlasJourney.letterCountLabel(length)), \(title.map { "\($0), " } ?? "")\(game.isSurrendered ? "Ответы раскрыты, " : (game.hasFoundAllWordsAchievement ? "Все слова найдены, " : ""))\(score.earnedLabel). \(score.maximumLabel). \(score.victoryProgressLabel)")
         .accessibilityHint(game.isSurrendered ? "Открывает раскрытые ответы" : "Открывает сохранённую партию")
     }
 

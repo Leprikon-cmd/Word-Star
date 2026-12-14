@@ -2,12 +2,19 @@ import SwiftUI
 
 struct StartView: View {
     @State private var saved: GameSnapshot?
+    private var resumableCampaign: GameSnapshot? {
+        guard let mission = tutorialProgressManager.openMission,
+              let campaign = progressManager.loadProgress(pathMode: .tutorial),
+              campaign.canResumeTutorial(mission) else { return nil }
+        return campaign
+    }
+    private var resumableFreeFlight: GameSnapshot? {
+        guard let flight = progressManager.loadProgress(), flight.isUnfinished,
+              flight.pathMode == nil || flight.pathMode == .free else { return nil }
+        return flight
+    }
     private var resumableGame: GameSnapshot? {
-        let campaign = progressManager.loadProgress(pathMode: .tutorial)
-        if let mission = tutorialProgressManager.openMission,
-           campaign?.canResumeTutorial(mission) == true {
-            return campaign
-        }
+        if let campaign = resumableCampaign { return campaign }
         return [progressManager.loadProgress(), progressManager.loadProgress(pathMode: .freeThree)]
             .compactMap { $0 }.first(where: \.isUnfinished)
     }
@@ -27,7 +34,12 @@ struct StartView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 26)
-                        if let saved {
+                        if let campaign = resumableCampaign, let flight = resumableFreeFlight {
+                            resumeButton("Продолжить кампанию", pathMode: .tutorial,
+                                         hint: savedPathName(campaign), id: "atlas-continue-campaign")
+                            resumeButton("Продолжить свободный полёт", pathMode: flight.pathMode,
+                                         hint: savedPathName(flight), id: "atlas-continue-flight")
+                        } else if let saved {
                             Button { onNavigate(.resumeGame(pathMode: saved.pathMode)) } label: {
                                 Text("Продолжить")
                                     .font(.custom("CormorantGaramond-Regular", size: 25, relativeTo: .title2))
@@ -87,6 +99,22 @@ struct StartView: View {
         .accessibilityIdentifier(id)
     }
 
+    private func resumeButton(_ title: String, pathMode: GamePathMode?, hint: String, id: String) -> some View {
+        Button { onNavigate(.resumeGame(pathMode: pathMode)) } label: {
+            Text(title)
+                .font(.custom("CormorantGaramond-Regular", size: 21, relativeTo: .title2))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 12)
+                .overlay(Capsule().strokeBorder(AtlasTheme.gold.opacity(0.82)))
+                .background(AtlasTheme.night.opacity(0.64), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(hint)
+        .accessibilityIdentifier(id)
+        .padding(.bottom, 8)
+    }
+
     private func savedPathName(_ snapshot: GameSnapshot) -> String {
         if let mission = snapshot.tutorialMission {
             return "Миссия \(mission.rawValue) · \(AtlasJourney.letterCountLabel(mission.chapterLetterCount))"
@@ -119,11 +147,20 @@ struct CampaignMissionsView: View {
                     AtlasNightDivider()
                 }
                 if progress.isFreeFlightUnlocked(letterCount: count) {
-                    Button { onNavigate(.freeFlight(letterCount: count)) } label: {
-                        AtlasNightRow(title: "Свободный полёт")
+                    let savedFlight = progressManager.loadProgress().flatMap { snapshot in
+                        snapshot.isUnfinished && (snapshot.pathMode == nil || snapshot.pathMode == .free)
+                            && snapshot.letters.count == count ? snapshot : nil
+                    }
+                    Button {
+                        if let savedFlight { onNavigate(.resumeGame(pathMode: savedFlight.pathMode)) }
+                        else { onNavigate(.freeFlight(letterCount: count)) }
+                    } label: {
+                        AtlasNightRow(title: savedFlight == nil ? "Свободный полёт" : "Продолжить свободный полёт")
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("atlas-constellation-flight-\(count)")
+                    .accessibilityIdentifier(savedFlight == nil
+                                             ? "atlas-constellation-flight-\(count)"
+                                             : "atlas-constellation-flight-resume-\(count)")
                 } else {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
@@ -841,7 +878,7 @@ struct AtlasProjectView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 section("Атлас слов", "Составляйте слова, проводя пальцем по буквам, открывайте найденные статьи и собирайте созвездия в учебном пути.")
-                section("Толковый словарь", "В текущих данных указаны С. И. Ожегов, А. П. Евгеньева и В. И. Даль. Часть слов поступает из отдельного GitHub-словаря без толкований; в описании архива происхождение и лицензия корпуса не указаны.")
+                section("Толковый словарь", "В текущем словаре используются толкования С. И. Ожегова, А. П. Евгеньевой и В. И. Даля.")
             }
             .padding(24)
             .frame(maxWidth: 720, alignment: .leading)

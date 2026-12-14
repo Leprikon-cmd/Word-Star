@@ -16,6 +16,7 @@ struct GameScreenView: View {
     let onSkipTutorial: () -> Void
     let onExitTutorialToHome: () -> Void
     let onExitArchive: () -> Void
+    let onOpenSettings: () -> Void
     @StateObject private var viewModel: GameViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -53,7 +54,8 @@ struct GameScreenView: View {
          onFinishTutorialStage: @escaping () -> Void = {},
          onSkipTutorial: @escaping () -> Void = {},
          onExitTutorialToHome: @escaping () -> Void = {},
-         onExitArchive: @escaping () -> Void = {}) {
+         onExitArchive: @escaping () -> Void = {},
+         onOpenSettings: @escaping () -> Void = {}) {
         self.forceNewGame = forceNewGame
         self.journeyChapterLetterCount = journeyChapterLetterCount
         self.tutorialMission = tutorialMission
@@ -64,6 +66,7 @@ struct GameScreenView: View {
         self.onSkipTutorial = onSkipTutorial
         self.onExitTutorialToHome = onExitTutorialToHome
         self.onExitArchive = onExitArchive
+        self.onOpenSettings = onOpenSettings
         _viewModel = StateObject(wrappedValue: {
             return GameViewModel(dictionaryManager: dictionaryManager,
                                  generator: LetterSetGenerator(dictionary: dictionaryManager),
@@ -93,6 +96,7 @@ struct GameScreenView: View {
         self.onSkipTutorial = {}
         self.onExitTutorialToHome = {}
         self.onExitArchive = {}
+        self.onOpenSettings = {}
         _viewModel = StateObject(wrappedValue: fixture)
     }
     #endif
@@ -278,9 +282,19 @@ struct GameScreenView: View {
                     .buttonStyle(AtlasButtonStyle())
                 }
             } else if viewModel.preparationFailed {
-                AtlasModal(title: "Не удалось подобрать набор с выбранными словарями") {
-                    Button("Повторить") { viewModel.retryPreparation() }
-                        .buttonStyle(AtlasButtonStyle(primary: true))
+                AtlasModal(title: viewModel.preparationFailureMessage == nil
+                           ? "Не удалось подобрать набор с выбранными словарями"
+                           : "Миссия недостижима с выбранными источниками") {
+                    if let message = viewModel.preparationFailureMessage {
+                        Text(message + " Включите дополнительные источники в настройках.")
+                            .font(.body).multilineTextAlignment(.center)
+                        Button("Настройки словарей", action: onOpenSettings)
+                            .buttonStyle(AtlasButtonStyle(primary: true))
+                            .accessibilityIdentifier("atlas-campaign-unreachable-settings")
+                    } else {
+                        Button("Повторить") { viewModel.retryPreparation() }
+                            .buttonStyle(AtlasButtonStyle(primary: true))
+                    }
                     Button(viewModel.letters.isEmpty ? "Назад" : "Вернуться к партии") {
                         viewModel.cancelPreparation()
                         if viewModel.letters.isEmpty { dismiss() }
@@ -315,7 +329,11 @@ struct GameScreenView: View {
         .alert("Начать заново?", isPresented: $confirmRestart) {
             Button("Начать заново", role: .destructive) { clearTransientEffectsToken += 1; viewModel.resetGame() }
             Button("Отмена", role: .cancel) {}
-        } message: { Text("Слова и очки текущей партии будут сброшены.") }
+        } message: {
+            Text(viewModel.tutorialRecoveryMessage == nil
+                 ? "Слова и очки текущей партии будут сброшены."
+                 : "Сначала подберём поле по выбранным словарям. Сохранённая партия останется, если подбор отменить или он не удастся.")
+        }
         .alert("Раскрыть все слова?", isPresented: $confirmSurrender) {
             Button("Сдаться и открыть все слова", role: .destructive) {
                 viewModel.surrender()
@@ -445,6 +463,9 @@ struct GameScreenView: View {
                 .font(.custom("CormorantGaramond-Regular", size: 24, relativeTo: .title2))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+#if DEBUG
+                .accessibilityIdentifier("atlas-active-game-\(viewModel.activeGameIdentifier.uuidString)")
+#endif
             Spacer(minLength: 4)
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--atlas-e2e-word-driver") {
@@ -500,6 +521,14 @@ struct GameScreenView: View {
                 score
             }
             .padding(.bottom, 2)
+            if viewModel.showsDistinctWordVictoryGoal {
+                Text(viewModel.scorePresentation.victoryProgressLabel)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AtlasTheme.secondary)
+                    .frame(maxWidth: 500, alignment: .leading)
+                    .accessibilityHidden(true)
+                    .accessibilityIdentifier("atlas-flight-objective")
+            }
             if (viewModel.pathMode == .free || viewModel.pathMode == .journey),
                (viewModel.letters.count == 7 || viewModel.letters.count == 9),
                !viewModel.hasAttainableVictoryThreshold {
@@ -545,7 +574,7 @@ struct GameScreenView: View {
             }
             if let mission = viewModel.tutorialMission {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(mission.goalDescription).font(.caption.weight(.medium))
+                    Text(mission.goalDescription(validWords: viewModel.validWords)).font(.caption.weight(.medium))
                     if let progress = viewModel.tutorialObjectiveProgress { Text(progress).font(.caption) }
                     if let core = viewModel.tutorialCoreProgress { Text(core).font(.caption) }
                     if let bonus = viewModel.tutorialCoreBonusSummary { Text(bonus).font(.caption) }
@@ -557,8 +586,9 @@ struct GameScreenView: View {
                 .foregroundStyle(AtlasTheme.secondary)
                 .frame(maxWidth: 500, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel([mission.goalDescription, viewModel.tutorialObjectiveProgress,
-                                     tutorialHint].compactMap { $0 }.joined(separator: " "))
+                .accessibilityLabel([mission.goalDescription(validWords: viewModel.validWords), viewModel.tutorialObjectiveProgress,
+                                     viewModel.tutorialCoreProgress, tutorialHint]
+                    .compactMap { $0 }.joined(separator: " "))
                 .accessibilityIdentifier("atlas-tutorial-objective")
                 if mission == .firstStars && viewModel.foundWords.isEmpty {
                     Text("Звёзды за первое слово появятся у счётчика справа.")
@@ -576,6 +606,29 @@ struct GameScreenView: View {
                 .foregroundStyle(AtlasTheme.secondary)
                 .frame(maxWidth: 500, alignment: .leading)
                 .accessibilityIdentifier("atlas-guided-five-objective")
+            }
+            if let recoveryMessage = viewModel.tutorialRecoveryMessage {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Сохранённая миссия не может быть зачтена.")
+                        .font(.caption.weight(.semibold))
+                    Text(recoveryMessage)
+                        .font(.caption)
+                    if viewModel.hasFoundAllValidWords {
+                        Text("Полный набор этой партии собран. Это не означает, что миссия пройдена.")
+                            .font(.caption.weight(.medium))
+                            .accessibilityIdentifier("atlas-campaign-full-set-not-victory")
+                    }
+                    Button("Настройки словарей", action: onOpenSettings)
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("atlas-campaign-recovery-settings")
+                    Button("Подобрать заново по настройкам") { requestRestart() }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("atlas-campaign-recovery-retry")
+                }
+                .frame(maxWidth: 500, alignment: .leading)
+                .foregroundStyle(AtlasTheme.secondary)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("atlas-campaign-recovery")
             }
             if viewModel.isGuidedTutorialStage && !viewModel.isViewingArchivedGame {
                 if viewModel.tutorialGoalReached && !viewModel.showWinDialog && !viewModel.isLevelPassed
@@ -647,38 +700,38 @@ struct GameScreenView: View {
     }
 
     private var score: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "star.fill").foregroundStyle(AtlasTheme.gold)
-            Text("\(viewModel.victoryProgressScore)").monospacedDigit()
-            if !viewModel.isGuidedTutorialStage && viewModel.hasAttainableVictoryThreshold {
-                Text("/ \(viewModel.victoryThreshold)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AtlasTheme.secondary)
-                    .accessibilityHidden(true)
-            } else if !viewModel.isGuidedTutorialStage {
-                Text("порог недоступен")
-                    .font(.caption)
-                    .foregroundStyle(AtlasTheme.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "star.fill").foregroundStyle(AtlasTheme.gold)
+                Text("\(viewModel.score)").monospacedDigit()
             }
+            .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title2))
+            Text(viewModel.showsDistinctWordVictoryGoal
+                 ? (viewModel.hasAttainableVictoryThreshold
+                    ? "\(min(viewModel.victoryProgressScore, viewModel.victoryThreshold))/\(viewModel.victoryThreshold) ★"
+                    : "Цель недостижима")
+                 : viewModel.scorePresentation.victoryProgressLabel)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(AtlasTheme.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
-        .font(.custom("CormorantGaramond-Regular", size: 23, relativeTo: .title2))
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(viewModel.isGuidedTutorialStage
+        .accessibilityLabel(viewModel.isGuidedTutorialStage || viewModel.pathMode == .tutorial
+                            || viewModel.letters.count >= 7
+                            || viewModel.scorePresentation.victoryProgressLabel == "Победа"
             ? "Очки: \(viewModel.score)"
-            : "Очки к победе: \(viewModel.victoryProgressScore)")
-        .accessibilityValue(viewModel.hasAttainableVictoryThreshold
-            ? "Порог победы: \(viewModel.victoryThreshold) очков"
-            : "Порог победы недоступен для этого сохранённого набора")
+            : "Заработано очков: \(viewModel.score). Очки к победе: \(viewModel.victoryProgressScore)")
+        .accessibilityValue(viewModel.scorePresentation.victoryProgressLabel)
         .accessibilityIdentifier("atlas-score")
     }
 
     private func requestRestart() {
-        if !viewModel.foundWords.isEmpty || viewModel.score != 0 || viewModel.isSurrendered || viewModel.isLevelPassed {
+        if (viewModel.tutorialMission != nil && !viewModel.letters.isEmpty)
+            || !viewModel.foundWords.isEmpty || viewModel.score != 0
+            || viewModel.isSurrendered || viewModel.isLevelPassed {
             confirmRestart = true
         } else { clearTransientEffectsToken += 1; viewModel.resetGame() }
     }
